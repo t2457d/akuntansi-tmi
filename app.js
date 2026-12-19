@@ -1989,38 +1989,27 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   const App = window.App;
   const U = App.u, F = App.fmt, D = App.d, R = App.R, C = App.C, ui = App.ui;
   const esc = U.esc;
-  const KEY = 'tmi-dasbor-filter';
   const MODE = { month: 'Bulan', ytd: 'Tahun berjalan', year: 'Tahun', custom: 'Rentang khusus' };
   const TITLE = { inc: 'Pendapatan', exp: 'Beban', np: 'Laba bersih', bank: 'Rekening koran', gro: 'Pertumbuhan' };
   const CMP = {
     prev: { label: 'Periode sebelumnya', sub: 'Rentang waktu yang sama, tepat sebelumnya' },
     yoy: { label: 'Periode yang sama tahun lalu', sub: 'Tanggal yang sama, satu tahun sebelumnya' }
   };
-  let st, ctx, lines, bankLines;
+  let st = null, who = null, ctx, lines, bankLines;
 
   function defaults() {
-    const t = D.parts(D.today());
-    const lf = D.addMonths(t.y, t.m, -1), s6 = D.addMonths(lf.y, lf.m, -5);
-    return {
-      inc: { proj: 'cat:manajemen_aset', period: { mode: 'ytd' } },
-      exp: { proj: 'cat:investasi', period: { mode: 'ytd' } },
-      np: { proj: 'prj:PRJ-04', period: { mode: 'ytd' } },
-      bank: { period: { mode: 'custom', from: D.monthStart(s6.y, s6.m), to: D.monthEnd(lf.y, lf.m) } },
-      gro: { proj: 'all', period: { mode: 'ytd' }, cmp: 'yoy' }
-    };
+    const open = (k) => Object.assign({ period: { mode: 'ytd' } }, k);
+    return { inc: open({ proj: 'all' }), exp: open({ proj: 'all' }), np: open({ proj: 'all' }), bank: open(), gro: open({ proj: 'all', cmp: 'yoy' }) };
   }
   function load() {
-    let s = null;
-    try { s = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { s = null; }
-    s = s && s.inc ? s : defaults();
-    ['inc', 'exp', 'np', 'gro'].forEach((k) => {
-      const f = s[k].proj || 'all';
-      const ok = f === 'all' || (f.indexOf('cat:') === 0 && ctx.cat[f.slice(4)]) || (f.indexOf('prj:') === 0 && ctx.prj[f.slice(4)]);
-      if (!ok) s[k].proj = 'all';
-    });
-    return s;
+    if (!st || who !== App.state.session) { st = defaults(); who = App.state.session; }
+    ['inc', 'exp', 'np', 'gro'].forEach((k) => { st[k].proj = R.knownFilter(ctx, st[k].proj); });
   }
-  const save = () => sessionStorage.setItem(KEY, JSON.stringify(st));
+  window.addEventListener('hashchange', () => { if (!/^#\/?dasbor/.test(location.hash)) st = null; });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href="#/dasbor"]');
+    if (a && location.hash === '#/dasbor' && !ui.newTab(e)) { st = null; ui.reload(); }
+  });
 
   function resolve(p) {
     const t = D.today(), tp = D.parts(t);
@@ -2119,7 +2108,6 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       TITLE[k] + '</h2><div class="card-ctrls">' + ctrls + '</div></div>' + body + '</section>';
   }
   function rerender(k, f) {
-    save();
     const el = document.getElementById('card-' + k);
     if (!el) return;
     el.outerHTML = card(k);
@@ -2248,7 +2236,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const res = await Promise.all([App.data.lines(), App.data.bankLines()]);
     lines = res[0];
     bankLines = res[1];
-    st = load();
+    load();
     main.innerHTML = '<div class="page">' + ui.pageHead('Dasbor', ui.exportButton('dash-export', 'primary')) +
       '<div class="cards" id="cards">' + KEYS.map((k) => card(k)).join('') + '</div></div>';
     ui.bindExport(main.querySelector('#dash-export'), { charts: true, pdf: exportPdf, xlsx: exportXlsx, csv: exportCsv });
@@ -3748,7 +3736,6 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
           const res = await App.api('importStatement', { bs: bs, pl: pl, replace: replace, newAccounts: newAccounts, mappings: mappings, fileName: file.name });
           App.data.changedAll();
           await App.data.master();
-          sessionStorage.removeItem('tmi-dasbor-filter');
           ui.toast(res.count + ' jurnal diimpor' + (res.created ? ', ' + res.created + ' akun baru dibuat' : '') + '.');
           const last = bs ? bs.dates.slice().sort().pop() : D.monthEnd(+pl.months[pl.months.length - 1].slice(0, 4), +pl.months[pl.months.length - 1].slice(5, 7));
           App.V.reports.setMonth(+last.slice(0, 4), +last.slice(5, 7));
@@ -4080,7 +4067,6 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       mappings: items.filter((it) => it.sel !== '__new' && !it.code).map((it) => ({ name: it.name, code: it.sel })) });
     App.data.changedAll();
     await App.data.master();
-    sessionStorage.removeItem('tmi-dasbor-filter');
     return res;
   };
 })();
