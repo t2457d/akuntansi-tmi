@@ -36,6 +36,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     'pend_op', 'admin_umum', 'pegawai', 'jasa', 'penyusutan', 'pend_lain', 'biaya_lain'];
 
   M.KINDS = { sewa: 'Sewa', saham: 'Saham', pasar_uang: 'Pasar uang', obligasi: 'Obligasi', financing: 'Pembiayaan (financing)' };
+  M.PROJECT_STATUS = ['Aktif', 'Ditunda', 'Selesai', 'Nonaktif'];
 
   M.TX_TYPES = {
     pendapatan: 'Penerimaan',
@@ -141,7 +142,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     ['Data perusahaan dan kunci periode', { admin: 'Ya' }]
   ];
 
-  M.API = 1;
+  M.API = 2;   // naik setiap kali script mendapat fungsi baru yang dipakai halaman (2: hapus dan nonaktifkan proyek, hapus kategori)
   M.READS = ['getSession', 'getMaster', 'getLines', 'getBankLines', 'search', 'getTransactions', 'getTransaction', 'getStatements', 'getStatement', 'suggestOpening', 'getOpening', 'getUsers', 'getAudit', 'getHistory',
     'getSheetView', 'fileInfo', 'getFile', 'saveExport', 'ping'];
 
@@ -370,6 +371,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     if (f.indexOf('prj:') === 0) { const id = f.slice(4); return (p) => p === id; }
     return () => true;
   };
+  R.knownFilter = (ctx, f) => ((f.indexOf('cat:') === 0 && !ctx.cat[f.slice(4)]) || (f.indexOf('prj:') === 0 && !ctx.prj[f.slice(4)]) ? 'all' : f);
   R.filterLabel = function (ctx, f) {
     if (!f || f === 'all') return 'Semua proyek';
     if (f === 'none') return 'Tanpa proyek';
@@ -1536,11 +1538,11 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     });
     return h;
   };
-  ui.projectGroups = function (sel) {
+  ui.projectGroups = function (sel, all) {
     const ctx = App.state.ctx;
     let h = '';
     ctx.master.categories.forEach((c) => {
-      const ps = ctx.master.projects.filter((p) => p.category === c.id);
+      const ps = ctx.master.projects.filter((p) => p.category === c.id && (all || p.status !== 'Nonaktif' || p.id === sel));
       if (ps.length) h += '<optgroup label="' + esc(c.name) + '">' + ps.map((p) => ui.opt(p.id, p.name, p.id === sel)).join('') + '</optgroup>';
     });
     return h;
@@ -2593,12 +2595,13 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   VT.render = async function (main, rest) {
     await App.data.master();
     if (!TS.from) { const t = D.parts(D.today()); const s = D.addMonths(t.y, t.m, -1); TS.from = D.monthStart(s.y, s.m); TS.to = D.today(); }
+    if (TS.project && TS.project !== 'none' && !ctx().prj[TS.project]) TS.project = '';   // proyeknya sudah dihapus
     const types = ui.opt('', 'Semua jenis', !TS.type) + Object.keys(M.TX_TYPES).map((k) => ui.opt(k, M.TX_TYPES[k], TS.type === k)).join('');
     main.innerHTML = '<div class="page">' + ui.pageHead('Transaksi', '<a class="btn primary" href="#/entri">Transaksi baru</a>') +
       '<div class="toolbar wrap">' + ui.field('Dari', ui.dateInput('from', TS.from)) + ui.field('Sampai', ui.dateInput('to', TS.to)) +
       ui.field('Jenis', '<select class="in" name="type">' + types + '</select>') +
       ui.field('Kategori (akun)', '<select class="in" name="account">' + ui.accountOptions(TS.account, null, 'Semua akun') + '</select>') +
-      ui.field('Proyek', '<select class="in" name="project">' + ui.opt('', 'Semua proyek', !TS.project) + ui.opt('none', 'Tanpa proyek', TS.project === 'none') + ui.projectGroups(TS.project) + '</select>') +
+      ui.field('Proyek', '<select class="in" name="project">' + ui.opt('', 'Semua proyek', !TS.project) + ui.opt('none', 'Tanpa proyek', TS.project === 'none') + ui.projectGroups(TS.project, true) + '</select>') +
       ui.field('Rekening', '<select class="in" name="bank">' + ui.bankOptions(TS.bank, 'Semua rekening') + '</select>') +
       ui.field('Cari di daftar ini', '<input type="search" class="in" name="q" value="' + esc(TS.q) + '" placeholder="Nomor, keterangan, pemasok">') + '</div>' +
       '<div id="tx-list"><p class="loading">Memuat…</p></div></div>';
@@ -2834,6 +2837,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     V.render = async function (main, rest) {
       await App.data.master();
       const ctx = App.state.ctx, s = state(k);
+      s.proj = R.knownFilter(ctx, s.proj);
       const tab = TABS.find((x) => x[1] === rest[0] || (rest[0] === 'kontak' && x[0] === 'people'));
       if (tab) s.tab = tab[0];
       main.innerHTML = '<div class="page">' + ui.pageHead(c.title, '<a class="btn primary" href="#/entri/' + c.entry + '">' + c.newLabel + '</a>', esc(c.sub)) +
@@ -2976,7 +2980,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   function renderRules(box) {
     const c = ctx(), rules = c.master.bankRules || [];
     const dir = { in: 'Uang masuk', out: 'Uang keluar', any: 'Keduanya' };
-    box.innerHTML = rules.length ? '<div class="table-wrap"><table class="t"><thead><tr><th scope="col">Keterangan memuat</th><th scope="col">Rekening</th><th scope="col">Arah</th><th scope="col">Akun</th><th scope="col">Proyek</th><th scope="col">Simpan otomatis</th><th scope="col"><span class="sr">Tindakan</span></th></tr></thead><tbody>' +
+    box.innerHTML = rules.length ? '<div class="table-wrap"><table class="t"><thead><tr><th scope="col">Keterangan memuat</th><th scope="col">Rekening</th><th scope="col">Arah</th><th scope="col">Akun</th><th scope="col">Proyek</th><th scope="col">Simpan otomatis</th><th scope="col" class="actions"><span class="sr">Tindakan</span></th></tr></thead><tbody>' +
       rules.map((r) => '<tr><td class="mono">' + esc(r.contains) + '</td><td>' + esc(r.bankId ? bankName(r.bankId) : 'Semua') + '</td><td>' + dir[r.direction] + '</td><td>' + esc(r.account + ' ' + c.accName(r.account)) + '</td><td>' +
         esc(c.prjName(r.project) || '—') + '</td><td>' + (r.autoSave ? 'Ya' : 'Tidak') + '</td><td class="actions"><button type="button" class="btn-text" data-rule="' + esc(r.id) + '">Ubah</button><button type="button" class="btn-text" data-del="' + esc(r.id) + '">Hapus</button></td></tr>').join('') +
       '</tbody></table></div>' : '<p class="muted small">Belum ada aturan.</p>';
@@ -3216,7 +3220,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   const App = window.App;
   const U = App.u, F = App.fmt, D = App.d, M = App.M, R = App.R, ui = App.ui;
   const esc = U.esc;
-  const STATUS = ['Aktif', 'Ditunda', 'Selesai'];
+  const OFF = 'Nonaktif';
 
   const V = App.V.projects = { menu: 'projects', title: 'Kinerja Proyek' };
   V.render = async function (main) {
@@ -3229,19 +3233,30 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       'Proyek dikelompokkan per kategori. Memilih satu kategori di dasbor atau laporan berarti memilih semua proyek di dalamnya. Angka pendapatan, beban dan laba: ' + esc(F.range(ys, t)) + '.') +
       '<div class="toolbar list-tools" id="prj-tools"></div>';
     ctx.master.categories.forEach((c) => {
-      const ps = ctx.master.projects.filter((p) => p.category === c.id);
-      h += '<section class="panel prj-cat"><div class="panel-head"><h2>' + esc(c.name) + '</h2>' + (edit ? '<button type="button" class="btn-text" data-cat="' + esc(c.id) + '">Ganti nama</button>' : '') + '</div>';
-      if (!ps.length) { h += '<p class="muted small">Belum ada proyek.</p></section>'; return; }
+      const all = ctx.master.projects.filter((p) => p.category === c.id), ps = all.filter((p) => p.status !== OFF);
+      h += '<section class="panel prj-cat"><div class="panel-head"><h2>' + esc(c.name) + '</h2>' + (edit ? '<div class="head-acts"><button type="button" class="btn-text" data-cat="' + esc(c.id) + '" aria-label="Ganti nama kategori ' + esc(c.name) + '">Ganti nama</button><button type="button" class="btn-text" data-cdel="' + esc(c.id) + '" aria-label="Hapus kategori ' + esc(c.name) + '">Hapus kategori</button></div>' : '') + '</div>';
+      if (!ps.length) { h += '<p class="muted small">' + (all.length ? 'Semua proyek di kategori ini nonaktif.' : 'Belum ada proyek.') + '</p></section>'; return; }
       h += '<div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Proyek</th><th scope="col">Kode</th><th scope="col">Jenis</th><th scope="col">Status</th><th scope="col">Mulai</th><th scope="col">Selesai</th>' +
         '<th scope="col" class="n">Anggaran</th><th scope="col" class="n">Nilai investasi</th><th scope="col" class="n">Biaya sewa per tahun</th><th scope="col" class="n">Pendapatan</th><th scope="col" class="n">Beban</th><th scope="col" class="n">Laba bersih</th>' +
-        (edit ? '<th scope="col"><span class="sr">Ubah</span></th>' : '') + '</tr></thead><tbody>' +
+        (edit ? '<th scope="col" class="actions"><span class="sr">Tindakan</span></th>' : '') + '</tr></thead><tbody>' +
         ps.map((p) => {
           const fl = R.flows(ctx, lines, ys, t, 'prj:' + p.id);
           return '<tr><th scope="row">' + esc(p.name) + '</th><td class="mono">' + esc(p.code) + '</td><td>' + esc(M.KINDS[p.kind] || '—') + '</td><td>' + esc(p.status) + '</td><td>' + F.date(p.start) + '</td><td>' + (F.date(p.end) || '—') +
             '</td><td class="n">' + (p.budget ? F.num(p.budget) : '—') + '</td><td class="n">' + (p.investment ? F.num(p.investment) : '—') + '</td><td class="n">' + (p.yearlyRent ? F.num(p.yearlyRent) : '—') +
-            '</td><td class="n">' + F.num(fl.inc) + '</td><td class="n">' + F.num(fl.exp) + '</td><td class="n">' + F.accounting(fl.np) + '</td>' + (edit ? '<td><button type="button" class="btn-text" data-prj="' + esc(p.id) + '">Ubah</button></td>' : '') + '</tr>';
+            '</td><td class="n">' + F.num(fl.inc) + '</td><td class="n">' + F.num(fl.exp) + '</td><td class="n">' + F.accounting(fl.np) + '</td>' + (edit ? '<td class="actions"><button type="button" class="btn-text" data-prj="' + esc(p.id) + '" aria-label="Ubah ' + esc(p.name) + '">Ubah</button><button type="button" class="btn-text" data-pdel="' + esc(p.id) + '" aria-label="Hapus ' + esc(p.name) + '">Hapus</button></td>' : '') + '</tr>';
         }).join('') + '</tbody></table></div></section>';
     });
+    const off = ctx.master.projects.filter((p) => p.status === OFF);
+    if (off.length) {
+      h += '<section class="panel prj-off"><div class="panel-head"><h2>Proyek nonaktif</h2></div><p class="muted small">Tidak ditawarkan untuk transaksi baru dan impor. Transaksi dan laporannya tetap ada.</p>' +
+        '<div class="table-wrap"><table class="t"><thead><tr><th scope="col">Proyek</th><th scope="col">Kode</th><th scope="col">Kategori</th><th scope="col" class="n">Pendapatan</th><th scope="col" class="n">Beban</th><th scope="col" class="n">Laba bersih</th>' +
+        (edit ? '<th scope="col" class="actions"><span class="sr">Tindakan</span></th>' : '') + '</tr></thead><tbody>' +
+        off.map((p) => {
+          const fl = R.flows(ctx, lines, ys, t, 'prj:' + p.id);
+          return '<tr><th scope="row">' + esc(p.name) + '</th><td class="mono">' + esc(p.code) + '</td><td>' + esc((ctx.cat[p.category] || {}).name || '—') + '</td><td class="n">' + F.num(fl.inc) + '</td><td class="n">' + F.num(fl.exp) + '</td><td class="n">' + F.accounting(fl.np) + '</td>' +
+            (edit ? '<td class="actions"><button type="button" class="btn-text" data-pon="' + esc(p.id) + '" aria-label="Aktifkan ' + esc(p.name) + '">Aktifkan</button><button type="button" class="btn-text" data-prj="' + esc(p.id) + '" aria-label="Ubah ' + esc(p.name) + '">Ubah</button><button type="button" class="btn-text" data-pdel="' + esc(p.id) + '" aria-label="Hapus ' + esc(p.name) + '">Hapus</button></td>' : '') + '</tr>';
+        }).join('') + '</tbody></table></div></section>';
+    }
     const none = R.flows(ctx, lines, ys, t, 'none');
     h += '<p class="muted small">Tanpa proyek (biaya dan pendapatan perusahaan): pendapatan ' + F.num(none.inc) + ', beban ' + F.num(none.exp) + ', laba ' + F.accounting(none.np) + '.</p></div>';
     main.innerHTML = h;
@@ -3254,6 +3269,12 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       if (p) editProject(ctx.prj[p.dataset.prj]);
       const c = e.target.closest('[data-cat]');
       if (c) editCategory(ctx.cat[c.dataset.cat]);
+      const pd = e.target.closest('[data-pdel]');
+      if (pd) removeProject(ctx.prj[pd.dataset.pdel], lines);
+      const pon = e.target.closest('[data-pon]');
+      if (pon) setStatus(ctx.prj[pon.dataset.pon], 'Aktif');
+      const cd = e.target.closest('[data-cdel]');
+      if (cd) removeCategory(ctx.cat[cd.dataset.cdel]);
     };
   };
   ui.register('kinerja-proyek', V);
@@ -3269,7 +3290,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
         ui.field('Kode proyek', '<input type="text" class="in mono" name="code" value="' + esc(p.code) + '" maxlength="3" autocapitalize="characters" autocomplete="off">', '2 atau 3 huruf, dipakai di depan nomor transaksi, misalnya ' + esc(M.txId(p.code || 'SN', D.today(), 1)) + '. Nomor yang sudah dibuat tidak berubah.') +
         ui.field('Kategori', '<select class="in" name="category">' + ctx.master.categories.map((c) => ui.opt(c.id, c.name, c.id === p.category)).join('') + '</select>') +
         ui.field('Jenis pendapatan', '<select class="in" name="kind">' + kinds + '</select>', 'Dipakai di Analisis Kinerja (yield per jenis).') +
-        ui.field('Status', '<select class="in" name="status">' + STATUS.map((s) => ui.opt(s, s, s === p.status)).join('') + '</select>') +
+        ui.field('Status', '<select class="in" name="status">' + M.PROJECT_STATUS.map((s) => ui.opt(s, s, s === p.status)).join('') + '</select>', 'Nonaktif: tidak ditawarkan untuk transaksi baru dan impor.') +
         ui.field('Mulai', ui.dateInput('start', p.start)) + ui.field('Selesai', ui.dateInput('end', p.end)) +
         ui.field('Anggaran', ui.moneyInput('budget', p.budget)) + ui.field('Nilai investasi', ui.moneyInput('investment', p.investment), 'Untuk yield di Analisis Kinerja.') +
         ui.field('Biaya sewa per tahun', ui.moneyInput('yearlyRent', p.yearlyRent), 'Untuk properti yang disewa.') + '</div>' +
@@ -3300,6 +3321,60 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
         await App.data.master(true);
         ui.reload();
       } }] });
+  }
+
+  function removeProject(p, lines) {
+    const ctx = App.state.ctx, lock = ctx.master.settings.lockDate;
+    const used = new Map();
+    lines.forEach((l) => { if (l.p === p.id) used.set(l.tx, l.date); });
+    const n = used.size, shut = lock ? Array.from(used.values()).filter((d) => d <= lock).length : 0;
+    const keep = p.status === OFF ? [] : [{ label: shut ? 'Nonaktifkan' : 'Nonaktifkan saja', kind: shut ? 'primary' : 'secondary', onClick: () => setStatus(p, OFF) }];
+    const about = keep.length ? '<p class="muted small"><strong>' + keep[0].label + '</strong>: transaksinya tetap di proyek ini dan tetap ada di laporan, tetapi proyeknya tidak ditawarkan lagi untuk transaksi baru dan impor.</p>' : '';
+    if (shut) {
+      ui.modal({ title: 'Proyek ' + p.name + ' belum bisa dihapus', actions: [{ label: 'Tutup' }].concat(keep),
+        body: '<p>' + F.num(shut) + ' transaksinya ada di periode yang sudah dikunci (sampai ' + esc(F.date(lock)) + '), jadi tidak bisa dipindahkan. Administrator bisa membuka kuncinya di Pengaturan &rsaquo; Kunci periode.</p>' + about });
+      return;
+    }
+    const send = async (to) => {
+      const res = await App.api('deleteProject', n ? { id: p.id, to: to } : { id: p.id });
+      App.data.changedAll();
+      ui.toast('Proyek ' + p.name + ' dihapus.' + (res.moved ? ' ' + F.num(res.moved) + ' transaksi dipindahkan ke ' + (to ? ctx.prjName(to) : 'tanpa proyek') + '.' : ''));
+      ui.reload();
+    };
+    if (!n) {
+      ui.confirm('Hapus proyek ' + p.name + '?', 'Proyek ini belum dipakai di transaksi mana pun.', 'Hapus', true).then((ok) => (ok ? send('') : null));
+      return;
+    }
+    const others = ctx.master.categories.map((c) => {
+      const ps = ctx.master.projects.filter((x) => x.category === c.id && x.id !== p.id && x.status !== OFF);
+      return ps.length ? '<optgroup label="' + esc(c.name) + '">' + ps.map((x) => ui.opt(x.id, x.name)).join('') + '</optgroup>' : '';
+    }).join('');
+    ui.modal({ title: 'Hapus proyek ' + p.name + '?',
+      body: '<p>Proyek ini dipakai di <strong>' + F.num(n) + ' transaksi</strong>.</p>' +
+        ui.field('Pindahkan transaksinya ke', '<select class="in" name="to">' + ui.opt('?', 'Pilih tujuan', true) + ui.opt('', 'Tanpa proyek') + others + '</select>', 'Nomor transaksi tidak berubah, dan setiap transaksi yang pindah tercatat di riwayatnya. Kode proyek yang sudah ada di nomor transaksi tidak bisa dipakai proyek lain.') + about,
+      actions: [{ label: 'Batal' }].concat(keep, [{ label: 'Pindahkan dan hapus', kind: 'danger', onClick: async (close, root) => {
+        const to = root.querySelector('[name=to]').value;
+        if (to === '?') throw new Error('Pilih dulu ke mana transaksinya dipindahkan.');
+        await send(to);
+      } }]) });
+  }
+  async function setStatus(p, status) {
+    const res = await App.api('setProjectStatus', { id: p.id, status: status });
+    await App.data.master(true);
+    ui.toast(status === OFF ? 'Proyek ' + p.name + ' dinonaktifkan.' + (res.rules ? ' ' + F.num(res.rules) + ' aturan bank masih memakainya; ubah di Rekening koran.' : '') : 'Proyek ' + p.name + ' aktif lagi.');
+    ui.reload();
+  }
+  async function removeCategory(c) {
+    const n = App.state.ctx.master.projects.filter((p) => p.category === c.id).length;
+    if (n) {
+      ui.modal({ title: 'Kategori ' + c.name + ' belum bisa dihapus', body: '<p>Kategori ini masih berisi ' + F.num(n) + ' proyek. Pindahkan proyeknya ke kategori lain lewat Ubah, atau hapus proyeknya dulu.</p>', actions: [{ label: 'Mengerti', kind: 'primary' }] });
+      return;
+    }
+    if (!(await ui.confirm('Hapus kategori ' + c.name + '?', 'Kategori ini tidak berisi proyek.', 'Hapus', true))) return;
+    await App.api('deleteCategory', { id: c.id });
+    await App.data.master(true);
+    ui.toast('Kategori ' + c.name + ' dihapus.');
+    ui.reload();
   }
 })();
 (function () {
@@ -3369,6 +3444,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     init();
     await App.data.master();
     const ctx = App.state.ctx;
+    RS.proj = R.knownFilter(ctx, RS.proj);
     const lines = await App.data.lines();
     const full = ui.isFull();
     const list = M.REPORTS.filter((r) => !r.detail || full);
@@ -3941,7 +4017,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     parsed.lines.forEach((l) => { if (kindOf(l.src) !== 'skip') bal[l.acc] = r2((bal[l.acc] || 0) + l.d - l.c); });
     const find = (n) => App.V.import.findAccount(n) || App.V.import.findAccount(n.replace(/^less:?\s*/i, '').replace(/\s*-\s*system$/i, ''));
     const items = names.map((n) => { const code = find(n); return { name: n, code: code, sel: code || '__new', grp: L.guessGroup(n, bal[n] || 0) }; });
-    const rules = ctx().master.projects.map((p) => ({ id: p.id, name: p.name, words: L.words(p) }));
+    const rules = ctx().master.projects.filter((p) => p.status !== 'Nonaktif').map((p) => ({ id: p.id, name: p.name, words: L.words(p) }));
     const dates = parsed.lines.map((l) => l.date).sort();
     const V = App.V.import;
     let mode = V.mode();

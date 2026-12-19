@@ -135,6 +135,10 @@ textarea.in { padding: 8px 10px; min-height: 90px; resize: vertical; }
 .panel h2 { font-size: 17px; }
 .panel h3 { font-size: 14px; margin: 16px 0 8px; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.head-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Tombol Ubah dan Hapus selalu terlihat di sisi kanan, juga bila tabelnya lebih lebar dari layar. */
+.t th.actions, .t td.actions { position: sticky; right: 0; z-index: 1; background: #fff; border-left: 1px solid var(--line2); white-space: nowrap; }
+.t td.actions { padding-top: 0; padding-bottom: 0; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .tab { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: 500 14px Inter, system-ui, sans-serif; text-decoration: none; }
 .tab[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
