@@ -48,46 +48,81 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     impor: 'Impor'
   };
 
-  M.ROLES = {
-    admin: { label: 'Administrator', desc: 'Akses penuh, termasuk pengguna, pengaturan dan kunci periode.',
-      menus: ['new', 'dashboard', 'transactions', 'expenses', 'income', 'bank', 'projects', 'reports', 'tax', 'import', 'users', 'settings'], edit: true, detail: true },
-    cfo: { label: 'CFO / Pemilik', desc: 'Meninjau kinerja perusahaan: dasbor dan laporan, hanya baca.',
-      menus: ['dashboard', 'reports'], edit: false, detail: false },
-    finance: { label: 'Admin / Keuangan', desc: 'Pembukuan: mencatat dan mengubah transaksi, rekening koran, proyek dan impor.',
-      menus: ['new', 'dashboard', 'transactions', 'expenses', 'income', 'bank', 'projects', 'reports', 'tax', 'import'], edit: true, detail: true },
-    accountant: { label: 'Akuntan', desc: 'Pembukuan, daftar akun, rekonsiliasi dan laporan keuangan.',
-      menus: ['new', 'dashboard', 'transactions', 'expenses', 'income', 'bank', 'projects', 'reports', 'tax', 'import', 'settings'], edit: true, detail: true },
-    tax: { label: 'Konsultan pajak', desc: 'Melihat semua pembukuan tanpa bisa mengubahnya, dan mengekspor pajak: penggajian dan penghasilan.',
-      menus: ['dashboard', 'transactions', 'expenses', 'income', 'bank', 'projects', 'reports', 'tax', 'settings'], edit: false, detail: true }
+  M.LEVELS = ['Tidak', 'Lihat', 'Ya'];
+  M.RIGHTS = [
+    { key: 'dashboard', label: 'Dasbor', levels: [0, 1] },
+    { key: 'tx', label: 'Transaksi: semua transaksi dan lampiran', short: 'Transaksi', levels: [0, 1, 2] },
+    { key: 'expenses', label: 'Beban: rincian dan pemasok', short: 'Beban', levels: [0, 1, 2] },
+    { key: 'income', label: 'Pendapatan: rincian dan pelanggan', short: 'Pendapatan', levels: [0, 1, 2] },
+    { key: 'bank', label: 'Rekening koran dan pencocokan', short: 'Rekening koran', levels: [0, 1, 2] },
+    { key: 'unrec', label: 'Membatalkan rekonsiliasi', levels: [0, 2] },
+    { key: 'projects', label: 'Kinerja Proyek: proyek dan kategori', short: 'Kinerja Proyek', levels: [0, 1, 2] },
+    { key: 'reports', label: 'Laporan keuangan dan ekspornya', short: 'Laporan keuangan', levels: [0, 1] },
+    { key: 'ledger', label: 'Buku besar (rincian transaksi)', short: 'Buku besar', levels: [0, 1] },
+    { key: 'tax', label: 'Ekspor pajak: penggajian dan penghasilan', short: 'Ekspor pajak', levels: [0, 2] },
+    { key: 'import', label: 'Impor', levels: [0, 2] },
+    { key: 'lists', label: 'Akun, kode pajak, rekening bank, aset tetap, saldo awal', levels: [0, 1, 2] },
+    { key: 'audit', label: 'Log audit', levels: [0, 1] },
+    { key: 'company', label: 'Data perusahaan dan kunci periode', levels: [0, 1, 2] }
+  ];
+  M.ADMIN_RIGHT = 'Pengguna dan hak akses';
+  M.rightName = (r) => r.short || r.label;
+  M.cleanRights = function (given) {
+    const out = {};
+    M.RIGHTS.forEach((r) => { const v = +(given || {})[r.key] || 0; out[r.key] = r.levels.filter((x) => x <= v).pop() || 0; });
+    if (!out.bank) out.unrec = 0;
+    return out;
   };
-  M.ROLE_ORDER = ['admin', 'cfo', 'finance', 'accountant', 'tax'];
+  M.fullRights = () => M.RIGHTS.reduce((o, r) => { o[r.key] = r.levels[r.levels.length - 1]; return o; }, {});
+  const START_ROLES = [
+    ['admin', 'Administrator', 'Akses penuh, termasuk pengguna, pengaturan dan kunci periode.', null],
+    ['cfo', 'CFO / Pemilik', 'Meninjau kinerja perusahaan: dasbor dan laporan, hanya baca.', { dashboard: 1, reports: 1 }],
+    ['finance', 'Admin / Keuangan', 'Pembukuan: mencatat dan mengubah transaksi, rekening koran, proyek dan impor.',
+      { dashboard: 1, tx: 2, expenses: 2, income: 2, bank: 2, projects: 2, reports: 1, ledger: 1, tax: 2, import: 2 }],
+    ['accountant', 'Akuntan', 'Pembukuan, daftar akun, rekonsiliasi dan laporan keuangan.',
+      { dashboard: 1, tx: 2, expenses: 2, income: 2, bank: 2, unrec: 2, projects: 2, reports: 1, ledger: 1, tax: 2, import: 2, lists: 2, audit: 1 }],
+    ['tax', 'Konsultan pajak', 'Melihat semua pembukuan tanpa bisa mengubahnya, dan mengekspor pajak: penggajian dan penghasilan.',
+      { dashboard: 1, tx: 1, expenses: 1, income: 1, bank: 1, projects: 1, reports: 1, ledger: 1, tax: 2, lists: 1, audit: 1 }]
+  ];
+  M.startRoles = () => START_ROLES.map((r) => ({ id: r[0], name: r[1], desc: r[2], rights: r[3] ? M.cleanRights(r[3]) : M.fullRights() }));
+
+  M.allows = function (need, role) {
+    if (need === '*') return true;
+    if (!role) return false;
+    if (need === 'masuk' || role.id === 'admin') return true;
+    if (need === 'admin') return false;
+    return need.split('|').some((w) => { const edit = w.slice(-1) === '+'; return ((role.rights || {})[edit ? w.slice(0, -1) : w] || 0) >= (edit ? 2 : 1); });
+  };
+  M.RECORD = 'tx+|expenses+|income+';
+  M.canRecord = (role, type) => M.allows('tx+' + ({ beban: '|expenses+', pendapatan: '|income+' }[type] || ''), role);
 
   M.MENUS = [
-    { key: 'new', label: 'Transaksi baru', route: 'entri', primary: true },
-    { key: 'dashboard', label: 'Dasbor', route: 'dasbor' },
-    { key: 'transactions', label: 'Transaksi', route: 'transaksi' },
-    { key: 'expenses', label: 'Beban', route: 'beban', parent: 'transactions' },
-    { key: 'income', label: 'Pendapatan', route: 'pendapatan', parent: 'transactions' },
-    { key: 'bank', label: 'Rekening koran', route: 'rekening-koran' },
-    { key: 'projects', label: 'Kinerja Proyek', route: 'kinerja-proyek' },
-    { key: 'reports', label: 'Laporan', route: 'laporan' },
-    { key: 'tax', label: 'Ekspor pajak', route: 'ekspor-pajak' },
-    { key: 'import', label: 'Impor', route: 'impor' },
-    { key: 'users', label: 'Pengguna & hak akses', route: 'pengguna' },
-    { key: 'settings', label: 'Pengaturan', route: 'pengaturan' }
+    { key: 'new', label: 'Transaksi baru', route: 'entri', primary: true, need: M.RECORD },
+    { key: 'dashboard', label: 'Dasbor', route: 'dasbor', need: 'dashboard' },
+    { key: 'transactions', label: 'Transaksi', route: 'transaksi', need: 'tx' },
+    { key: 'expenses', label: 'Beban', route: 'beban', parent: 'transactions', need: 'expenses' },
+    { key: 'income', label: 'Pendapatan', route: 'pendapatan', parent: 'transactions', need: 'income' },
+    { key: 'bank', label: 'Rekening koran', route: 'rekening-koran', need: 'bank' },
+    { key: 'projects', label: 'Kinerja Proyek', route: 'kinerja-proyek', need: 'projects' },
+    { key: 'reports', label: 'Laporan', route: 'laporan', need: 'reports|ledger' },
+    { key: 'tax', label: 'Ekspor pajak', route: 'ekspor-pajak', need: 'tax' },
+    { key: 'import', label: 'Impor', route: 'impor', need: 'import' },
+    { key: 'users', label: 'Pengguna & hak akses', route: 'pengguna', need: 'admin' },
+    { key: 'settings', label: 'Pengaturan', route: 'pengaturan', need: 'lists|audit|company' }
   ];
+  M.menuNeed = (key) => (M.MENUS.find((m) => m.key === key) || { need: 'admin' }).need;
 
   M.SETTINGS_SECTIONS = [
-    { key: 'perusahaan', label: 'Perusahaan', roles: ['admin'] },
-    { key: 'kunci', label: 'Kunci periode', roles: ['admin'] },
-    { key: 'akun', label: 'Akun', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'pajak', label: 'Kode pajak', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'bank', label: 'Rekening bank', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'aset', label: 'Aset tetap', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'saldo', label: 'Saldo awal', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'audit', label: 'Log audit', roles: ['admin', 'accountant', 'tax'] },
-    { key: 'sheet', label: 'Isi spreadsheet', roles: ['admin'] },
-    { key: 'simulasi', label: 'Data simulasi', roles: ['admin'] }
+    { key: 'perusahaan', label: 'Perusahaan', need: 'company' },
+    { key: 'kunci', label: 'Kunci periode', need: 'company' },
+    { key: 'akun', label: 'Akun', need: 'lists' },
+    { key: 'pajak', label: 'Kode pajak', need: 'lists' },
+    { key: 'bank', label: 'Rekening bank', need: 'lists' },
+    { key: 'aset', label: 'Aset tetap', need: 'lists' },
+    { key: 'saldo', label: 'Saldo awal', need: 'lists' },
+    { key: 'audit', label: 'Log audit', need: 'audit' },
+    { key: 'sheet', label: 'Isi spreadsheet', need: 'admin' },
+    { key: 'simulasi', label: 'Data simulasi', need: 'admin' }
   ].filter((s) => !App.LIVE || s.key !== 'simulasi');
 
   M.txId = (code, iso, n) => code + '-' + iso.slice(8, 10) + String(n).padStart(2, '0') + iso.slice(5, 7) + iso.slice(0, 4);
@@ -125,25 +160,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   };
   M.LINE_STATUS = { unmatched: 'Belum cocok', matched: 'Cocok', created: 'Dibuat dari baris ini', excluded: 'Dikecualikan' };
 
-  M.RIGHTS = [
-    ['Mencatat, mengubah dan menghapus transaksi', { admin: 'Ya', finance: 'Ya', accountant: 'Ya' }],
-    ['Dasbor', { admin: 'Ya', cfo: 'Lihat', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Transaksi: semua transaksi dan lampiran', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Beban dan Pendapatan: rincian, pemasok dan pelanggan', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Rekening koran dan pencocokan', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Membatalkan rekonsiliasi', { admin: 'Ya', accountant: 'Ya' }],
-    ['Kinerja Proyek: proyek dan kategori', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Laporan keuangan dan ekspornya', { admin: 'Ya', cfo: 'Lihat', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Buku besar (rincian transaksi)', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Ekspor pajak: penggajian dan penghasilan', { admin: 'Ya', finance: 'Ya', accountant: 'Ya', tax: 'Ya' }],
-    ['Impor', { admin: 'Ya', finance: 'Ya', accountant: 'Ya' }],
-    ['Akun, kode pajak, rekening bank, aset tetap, saldo awal', { admin: 'Ya', accountant: 'Ya', tax: 'Lihat' }],
-    ['Log audit', { admin: 'Ya', accountant: 'Lihat', tax: 'Lihat' }],
-    ['Pengguna dan hak akses', { admin: 'Ya' }],
-    ['Data perusahaan dan kunci periode', { admin: 'Ya' }]
-  ];
-
-  M.API = 3;
+  M.API = 4;
   M.READS = ['getSession', 'getMaster', 'getLines', 'getBankLines', 'search', 'getTransactions', 'getTransaction', 'getStatements', 'getStatement', 'suggestOpening', 'getOpening', 'getUsers', 'getAudit', 'getHistory',
     'getSheetView', 'fileInfo', 'getFile', 'saveExport', 'ping'];
 
@@ -365,18 +382,33 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       prjName: (id) => (prj[id] ? prj[id].name : '') };
   };
 
+  R.isStock = (p) => p.kind === 'saham';
+  R.projectRows = function (ctx, c) {
+    const ps = ctx.master.projects.filter((p) => p.category === c), rest = ps.filter((p) => !R.isStock(p));
+    const rows = rest.map((p) => ({ f: 'prj:' + p.id, label: p.name }));
+    if (rest.length < ps.length) rows.push({ f: 'saham:' + c, label: M.KINDS.saham, stock: true });
+    return rows;
+  };
+  R.onlyStocks = (rows) => rows.length === 1 && !!rows[0].stock;
   R.projectMatch = function (ctx, f) {
     if (!f || f === 'all') return () => true;
     if (f === 'none') return (p) => !p;
     if (f.indexOf('cat:') === 0) { const c = f.slice(4); return (p) => !!p && !!ctx.prj[p] && ctx.prj[p].category === c; }
+    if (f.indexOf('saham:') === 0) { const c = f.slice(6); return (p) => !!p && !!ctx.prj[p] && ctx.prj[p].category === c && R.isStock(ctx.prj[p]); }
     if (f.indexOf('prj:') === 0) { const id = f.slice(4); return (p) => p === id; }
     return () => true;
   };
-  R.knownFilter = (ctx, f) => ((f.indexOf('cat:') === 0 && !ctx.cat[f.slice(4)]) || (f.indexOf('prj:') === 0 && !ctx.prj[f.slice(4)]) ? 'all' : f);
+  R.knownFilter = function (ctx, f) {
+    const id = f.slice(f.indexOf(':') + 1);
+    const gone = (f.indexOf('cat:') === 0 && !ctx.cat[id]) || (f.indexOf('prj:') === 0 && !ctx.prj[id]) ||
+      (f.indexOf('saham:') === 0 && !ctx.master.projects.some((p) => p.category === id && R.isStock(p)));
+    return gone ? 'all' : f;
+  };
   R.filterLabel = function (ctx, f) {
     if (!f || f === 'all') return 'Semua proyek';
     if (f === 'none') return 'Tanpa proyek';
     if (f.indexOf('cat:') === 0) return ctx.cat[f.slice(4)] ? ctx.cat[f.slice(4)].name : 'Kategori';
+    if (f.indexOf('saham:') === 0) return M.KINDS.saham;
     if (f.indexOf('prj:') === 0) return ctx.prjName(f.slice(4)) || 'Proyek';
     return f;
   };
@@ -435,10 +467,8 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       rows.push({ label: 'Tanpa proyek', value: val(R.flows(ctx, lines, from, to, 'none')) });
       return { head: 'Kategori', rows: rows };
     }
-    if (f.indexOf('cat:') === 0) {
-      const ps = ctx.master.projects.filter((p) => p.category === f.slice(4));
-      return { head: 'Proyek', rows: ps.map((p) => ({ label: p.name, value: val(R.flows(ctx, lines, from, to, 'prj:' + p.id)) })) };
-    }
+    const own = f.indexOf('cat:') === 0 ? R.projectRows(ctx, f.slice(4)) : null;
+    if (own && !R.onlyStocks(own)) return { head: 'Proyek', rows: own.map((x) => ({ label: x.label, value: val(R.flows(ctx, lines, from, to, x.f)) })) };
     const pm = R.projectMatch(ctx, f);
     const by = {};
     lines.forEach((l) => {
@@ -1320,21 +1350,23 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     changedAll() { App.state.master = null; App.data.changed(); }
   };
   window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.message) { ui.toast(e.reason.message, 'err'); console.error(e.reason); e.preventDefault(); } });
-  ui.role = () => (App.state.session ? App.state.session.user.role : '');
-  ui.roleDef = () => M.ROLES[ui.role()] || { menus: [], edit: false };
-  ui.canEdit = () => !!ui.roleDef().edit;
-  ui.hasDetail = () => !!ui.roleDef().detail;
+  ui.access = () => (App.state.master || App.state.session || {}).access || { id: '', name: '', rights: {} };
+  ui.allows = (need) => M.allows(need, ui.access());
+  ui.isAdmin = () => ui.access().id === 'admin';
+  ui.canRecord = (type) => M.canRecord(ui.access(), type);
 
+  let drawn = '';   // hak akses yang dipakai saat menu terakhir digambar
+  const accessKey = () => JSON.stringify(ui.access());
   ui.renderShell = function () {
-    const s = App.state.session, role = ui.roleDef();
-    const mine = M.MENUS.filter((m) => role.menus.indexOf(m.key) >= 0);
+    const s = App.state.session, mine = M.MENUS.filter((m) => ui.allows(m.need));
+    drawn = accessKey();
     const has = (k) => mine.some((m) => m.key === k);
     const link = (m) => '<a href="#/' + m.route + '" data-menu="' + m.key + '" class="' + (m.primary ? 'nav-primary' : 'nav-item') + '">' + esc(m.label) + '</a>';
     const items = mine.filter((m) => !m.parent || !has(m.parent)).map((m) => {
       const kids = mine.filter((c) => c.parent === m.key);
       return link(m) + (kids.length ? '<div class="nav-sub" role="group" aria-label="' + esc(m.label) + '">' + kids.map(link).join('') + '</div>' : '');
     }).join('');
-    const who = (cls) => '<div class="' + cls + '"><span><span class="who-t">Masuk dengan akun Google sebagai </span><strong title="' + esc(s.user.email) + '">' + esc(role.label) + '</strong></span><a href="#/keluar" class="link-strong">Keluar</a></div>';
+    const who = (cls) => '<div class="' + cls + '"><span><span class="who-t">Masuk dengan akun Google sebagai </span><strong title="' + esc(s.user.email) + '">' + esc(ui.access().name || s.user.name) + '</strong></span><a href="#/keluar" class="link-strong">Keluar</a></div>';
     const logo = App.asset('logo-menu.png');
     document.getElementById('app').innerHTML =
       '<div class="shell"><nav class="nav" id="nav" aria-label="Menu utama"><div class="nav-top"><img class="nav-logo" src="' + logo + '" alt="Trenzo Mitra Investa"><button type="button" class="nav-close">Tutup</button></div>' + items +
@@ -1380,11 +1412,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
 
   ui.routes = {};
   ui.register = function (route, view) { ui.routes[route] = view; };
-  ui.defaultRoute = function () {
-    const menus = ui.roleDef().menus;
-    const first = M.MENUS.find((m) => menus.indexOf(m.key) >= 0 && !m.primary);
-    return first ? first.route : 'dasbor';
-  };
+  ui.defaultRoute = () => (M.MENUS.find((m) => !m.primary && ui.allows(m.need)) || { route: '' }).route;
   let busy = 0;
   async function route() {
     const my = ++busy;
@@ -1408,9 +1436,13 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     if (App.state.stale) { App.state.stale = false; App.data.changedAll(); }
     await App.data.master();
     if (my !== busy) return;
-    const view = ui.routes[path];
-    if (!view || ui.roleDef().menus.indexOf(view.menu) < 0) { location.replace('#/' + ui.defaultRoute()); return; }
-    if (!$('.shell')) ui.renderShell();
+    const view = ui.routes[path], home = ui.defaultRoute();
+    if (home && (!view || !ui.allows(M.menuNeed(view.menu)))) { location.replace('#/' + home); return; }
+    if (!$('.shell') || drawn !== accessKey()) ui.renderShell();
+    if (!home) {
+      $('#main').innerHTML = '<div class="page">' + ui.pageHead('Belum ada akses') + '<p>Akun Anda belum diberi akses ke bagian mana pun. Hubungi Administrator.</p></div>';
+      return;
+    }
     highlight(view.menu);
     const main = document.createElement('div');
     main.className = 'view';
@@ -1642,7 +1674,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     } catch (err) { b.disabled = false; b.textContent = 'Lihat riwayat perubahan'; ui.toast(err.message, 'err'); }
   });
   ui.signCell = (name, at) => '<td class="nowrap">' + (name ? esc(name) + (at ? '<span class="sub">' + esc(F.stamp(at)) + '</span>' : '') : '—') + '</td>';
-  ui.txLink = (id) => '<a class="tx-link mono" href="#/transaksi/' + encodeURIComponent(id) + '">' + esc(id) + '</a>';
+  ui.txLink = (id) => (ui.allows('tx|expenses|income') ? '<a class="tx-link mono" href="#/transaksi/' + encodeURIComponent(id) + '">' + esc(id) + '</a>' : '<span class="mono">' + esc(id) + '</span>');
   ui.newTab = (e) => e.ctrlKey || e.metaKey || e.shiftKey || e.button > 0;
   document.addEventListener('click', (e) => {
     const a = e.target.closest ? e.target.closest('a.tx-link') : null;
@@ -1724,8 +1756,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     if (!tables.length) return;
     const st = ui.listState(o.key || location.hash);
     const heads = tables.map((t) => Array.from(t.tHead.rows[0].cells));
-    const bodies = tables.map((t) => t.tBodies[0]);
-    const rows = bodies.map((b) => Array.from(b.rows).filter((r) => !r.classList.contains('lt-none')));
+    const rows = tables.map((t) => [].concat.apply([], Array.from(t.tBodies).map((b) => Array.from(b.rows))).filter((r) => !r.classList.contains('lt-none') && !r.hasAttribute('data-lt-fix')));
     const flat = [].concat.apply([], rows);
     const cols = [];
     heads[0].forEach((th, i) => {
@@ -1771,18 +1802,19 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       if (!search || o.onSearch) return;
       const words = st.q.split(/\s+/).map(U.norm).filter(Boolean);
       let shown = 0;
-      bodies.forEach((b, t) => {
+      tables.forEach((t, k) => {
         let n = 0;
-        rows[t].forEach((r) => {
+        rows[k].forEach((r) => {
           if (r._lt === undefined) r._lt = U.norm(Array.from(r.cells).filter((c, i) => textCol[i] !== false).map((c) => c.textContent).join(' '));
           const ok = words.every((w) => r._lt.indexOf(w) >= 0);
           r.hidden = !ok;
           if (ok) n++;
         });
         shown += n;
-        const none = b.querySelector('tr.lt-none');
+        t.querySelectorAll('tr[data-lt-fix]').forEach((r) => { r.hidden = words.length > 0; });
+        const none = t.querySelector('tr.lt-none');
         if (none) none.remove();
-        if (!n && words.length && !o.groups) b.insertAdjacentHTML('beforeend', '<tr class="lt-none"><td colspan="' + heads[t].length + '">Tidak ada yang cocok dengan pencarian.</td></tr>');
+        if (!n && words.length && !o.groups) t.tBodies[0].insertAdjacentHTML('beforeend', '<tr class="lt-none"><td colspan="' + heads[k].length + '">Tidak ada yang cocok dengan pencarian.</td></tr>');
       });
       if (o.groups) Array.from(o.groups).forEach((g) => { g.hidden = words.length > 0 && !g.querySelector('tbody tr:not([hidden]):not(.lt-none)'); });
       if (count) count.textContent = !words.length ? '' : shown ? shown + ' dari ' + flat.length + ' ditampilkan' : 'Tidak ada yang cocok dengan pencarian.';
@@ -1791,8 +1823,8 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       marks();
       if (o.onSort) return;
       const c = col(st.col);
-      bodies.forEach((b, t) => {
-        (c ? sortBy(rows[t], (r) => keyOf(cellText(r.cells[c.i]), c.kind), st.dir) : rows[t]).forEach((r) => b.appendChild(r));
+      rows.forEach((list) => {
+        (c ? sortBy(list, (r) => keyOf(cellText(r.cells[c.i]), c.kind), st.dir) : list).forEach((r) => r.parentNode.appendChild(r));
       });
     };
     const changed = () => { if (o.onSort) o.onSort(st); else { order(); filter(); } };
@@ -1850,8 +1882,8 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       body: C.infoHtml(c) + '<h3>Transaksi (' + F.num(list.length) + ')</h3>' + (list.length ? '<div class="table-wrap"><table class="t"><thead><tr><th scope="col">Tanggal</th><th scope="col">Nomor</th><th scope="col">Jenis</th><th scope="col">Keterangan</th><th scope="col" class="n">Jumlah</th></tr></thead><tbody>' +
         list.slice(0, 10).map((t) => '<tr><td>' + F.date(t.date) + '</td><td class="nowrap">' + ui.txLink(t.id) + '</td><td>' + esc(M.TX_TYPES[t.type]) + '</td><td>' + esc(t.desc) + '</td><td class="n">' + F.num(t.total) + '</td></tr>').join('') + '</tbody></table></div>' +
         (list.length > 10 ? '<p class="muted small">Sepuluh terakhir dari ' + F.num(list.length) + ' transaksi.</p>' : '') : '<p class="muted small">Belum ada transaksi dengan kontak ini.</p>'),
-      actions: (list.length > 10 ? [{ label: 'Lihat semua transaksi', kind: 'secondary', onClick: () => { App.V.transactions.find(c.name); } }] : [])
-        .concat(ui.canEdit() ? [{ label: 'Ubah data kontak', kind: 'secondary', onClick: (close) => { close(); C.edit(c, {}, after); return false; } }] : [], [{ label: 'Tutup', kind: 'primary' }]) });
+      actions: (list.length > 10 && ui.allows('tx') ? [{ label: 'Lihat semua transaksi', kind: 'secondary', onClick: () => { App.V.transactions.find(c.name); } }] : [])
+        .concat(ui.allows(M.RECORD) ? [{ label: 'Ubah data kontak', kind: 'secondary', onClick: (close) => { close(); C.edit(c, {}, after); return false; } }] : [], [{ label: 'Tutup', kind: 'primary' }]) });
   };
 
   C.edit = function (c, o, after) {
@@ -1885,10 +1917,11 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   const LONG = 'Cari transaksi, pemasok, jumlah atau menu', SHORT = 'Cari di semua data';
   const wordsOf = (q) => String(q || '').split(/\s+/).map((w) => U.norm(w).replace(/^rp(?=\d)/, '')).filter(Boolean);
   const hit = (parts, words) => { const hay = parts.map(U.norm).join('|'); return words.every((w) => hay.indexOf(w) >= 0); };
-  const has = (menu) => ui.roleDef().menus.indexOf(menu) >= 0;
+  const has = (menu) => ui.allows(M.menuNeed(menu));
+  const DATA = 'tx|expenses|income|bank';   // bagian yang isinya dicari di server
 
   S.html = function () {
-    if (ui.roleDef().menus.length < 2) return '';
+    if (M.MENUS.filter((m) => ui.allows(m.need)).length < 2) return '';
     return '<div class="gs" role="search"><input type="search" class="in" id="gs" role="combobox" aria-expanded="false" aria-controls="gs-pop" aria-autocomplete="list" aria-label="Cari di seluruh aplikasi" autocomplete="off" spellcheck="false" placeholder="' + LONG +
       '"><div class="gs-pop" id="gs-pop" role="listbox" aria-label="Hasil pencarian" hidden></div></div>';
   };
@@ -1897,11 +1930,11 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const out = [];
     const add = (label, sub, route) => out.push({ label: label, sub: sub, href: '#/' + route });
     M.MENUS.filter((m) => has(m.key)).forEach((m) => add(m.label, 'Menu', m.route));
-    if (has('new')) [['Catat pengeluaran', 'keluar'], ['Catat penerimaan', 'masuk'], ['Catat transfer antar rekening', 'transfer'], ['Catat jurnal umum', 'jurnal']].forEach((x) => add(x[0], 'Transaksi baru', 'entri/' + x[1]));
+    [['Catat pengeluaran', 'keluar', 'beban'], ['Catat penerimaan', 'masuk', 'pendapatan'], ['Catat transfer antar rekening', 'transfer', 'transfer'], ['Catat jurnal umum', 'jurnal', 'jurnal']].filter((x) => ui.canRecord(x[2])).forEach((x) => add(x[0], 'Transaksi baru', 'entri/' + x[1]));
     if (has('expenses')) [['Beban per kategori', 'kategori'], ['Beban per proyek', 'proyek'], ['Daftar pemasok', 'pemasok']].forEach((x) => add(x[0], 'Beban', 'beban/' + x[1]));
     if (has('income')) [['Pendapatan per kategori', 'kategori'], ['Pendapatan per proyek', 'proyek'], ['Daftar pelanggan', 'pelanggan']].forEach((x) => add(x[0], 'Pendapatan', 'pendapatan/' + x[1]));
-    if (has('reports')) M.REPORTS.filter((r) => !r.detail || ui.hasDetail()).forEach((r) => add(r.label, 'Laporan', 'laporan/' + r.key));
-    if (has('settings')) M.SETTINGS_SECTIONS.filter((s) => s.roles.indexOf(ui.role()) >= 0).forEach((s) => add(s.label, 'Pengaturan', 'pengaturan/' + s.key));
+    M.REPORTS.filter((r) => ui.allows(r.detail ? 'ledger' : 'reports')).forEach((r) => add(r.label, 'Laporan', 'laporan/' + r.key));
+    M.SETTINGS_SECTIONS.filter((s) => ui.allows(s.need)).forEach((s) => add(s.label, 'Pengaturan', 'pengaturan/' + s.key));
     return out;
   }
 
@@ -1910,15 +1943,14 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     if (!words.length) return groups;
     const push = (title, items) => { if (items.length) groups.push({ title: title, items: items }); };
     push('Menu dan laporan', pages().filter((p) => hit([p.label], words)).slice(0, 5).map((p) => ({ t: p.label, s: p.sub, href: p.href })));
-    if (!ui.hasDetail()) return groups;
     const ctx = App.state.ctx;
-    const res = await App.api('search', { q: q });
+    const res = ui.allows(DATA) ? await App.api('search', { q: q }) : { tx: [], txCount: 0, contacts: [], statements: [] };
     push('Pemasok dan pelanggan', res.contacts.map((c) => ({ t: c.name, s: [c.type, c.phone && 'telepon ' + c.phone, c.npwp && 'NPWP/NIK ' + c.npwp].filter(Boolean).join(' · '), href: '#/' + (c.type === 'Pelanggan' ? 'pendapatan/pelanggan' : 'beban/pemasok'), go: () => App.contact.open(c.id, ui.reload) })));
-    push('Proyek', ctx.master.projects.filter((p) => hit([p.name, p.code, (ctx.cat[p.category] || {}).name || ''], words)).slice(0, 4)
+    if (has('projects')) push('Proyek', ctx.master.projects.filter((p) => hit([p.name, p.code, (ctx.cat[p.category] || {}).name || ''], words)).slice(0, 4)
       .map((p) => ({ t: p.name, s: [p.code, (ctx.cat[p.category] || {}).name, p.status].filter(Boolean).join(' · '), href: '#/kinerja-proyek', go: () => { ui.listState('proyek').q = p.name; S.open('#/kinerja-proyek'); } })));
     push('Transaksi', res.tx.map((t) => ({ t: t.desc || M.TX_TYPES[t.type], s: [t.id, F.date(t.date), t.contact].filter(Boolean).join(' · '), n: F.rp(t.total), href: '#/transaksi/' + encodeURIComponent(t.id), go: () => App.entry.openTx(t.id, ui.reload) }))
-      .concat(res.txCount > res.tx.length ? [{ t: 'Lihat semua ' + F.num(res.txCount) + ' transaksi', s: '', all: true, href: '#/transaksi', go: () => App.V.transactions.find(q) }] : []));
-    push('Akun', ctx.master.accounts.filter((a) => a.active && hit([a.code, a.name], words)).slice(0, 4)
+      .concat(has('transactions') && res.txCount > res.tx.length ? [{ t: 'Lihat semua ' + F.num(res.txCount) + ' transaksi', s: '', all: true, href: '#/transaksi', go: () => App.V.transactions.find(q) }] : []));
+    if (ui.allows('ledger')) push('Akun', ctx.master.accounts.filter((a) => a.active && hit([a.code, a.name], words)).slice(0, 4)
       .map((a) => ({ t: a.name, s: a.code + ' · ' + M.GROUPS[a.grp].label + ' · buka di Buku Besar', href: '#/laporan/bukubesar', go: () => App.V.reports.openLedger(a.code) })));
     push('Rekening koran', res.statements.map((s) => ({ t: s.bank + ', ' + s.label, s: s.id + ' · ' + s.status, href: '#/rekening-koran/' + encodeURIComponent(s.id) })));
     return groups;
@@ -1951,7 +1983,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const run = async () => {
       const q = input.value.trim(), my = ++seq;
       if (!wordsOf(q).length) { close(); return; }
-      if (App.LIVE && ui.hasDetail() && document.activeElement === input) { items = []; at = -1; pop.innerHTML = '<p class="gs-none">Mencari…</p>'; pop.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+      if (App.LIVE && ui.allows(DATA) && document.activeElement === input) { items = []; at = -1; pop.innerHTML = '<p class="gs-none">Mencari…</p>'; pop.hidden = false; input.setAttribute('aria-expanded', 'true'); }
       try {
         const groups = await find(q);
         if (my === seq && document.activeElement === input) draw(groups, q);
@@ -2122,10 +2154,10 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     let h = '<ul class="pop-list">' + item('all', 'Semua proyek');
     ctx.master.categories.forEach((c) => {
       h += '<li class="pop-head">' + esc(c.name) + '</li>';
-      const ps = ctx.master.projects.filter((p) => p.category === c.id);
-      if (!ps.length) { h += '<li class="pop-empty">Belum ada proyek</li>'; return; }
+      const rows = R.projectRows(ctx, c.id);
+      if (!rows.length) { h += '<li class="pop-empty">Belum ada proyek</li>'; return; }
       h += item('cat:' + c.id, 'Semua ' + c.name);
-      ps.forEach((p) => { h += item('prj:' + p.id, p.name, true); });
+      if (!R.onlyStocks(rows)) rows.forEach((x) => { h += item(x.f, x.label, true); });
     });
     ui.popover(anchor, h + '</ul>', (pop, close) => pop.addEventListener('click', (e) => {
       const it = e.target.closest('.pop-item');
@@ -2258,6 +2290,8 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   const esc = U.esc;
   const E = App.entry = {};
   const KINDS = { masuk: 'Penerimaan', keluar: 'Pengeluaran', transfer: 'Transfer antar rekening', jurnal: 'Jurnal umum' };
+  const TYPE_OF = { masuk: 'pendapatan', keluar: 'beban', transfer: 'transfer', jurnal: 'jurnal' };
+  E.kinds = () => Object.keys(KINDS).filter((k) => ui.canRecord(TYPE_OF[k]));
   const PARTY = {
     masuk: { label: 'Pelanggan atau pembayar', type: 'Pelanggan', first: ['Pelanggan', 'Lainnya'] },
     keluar: { label: 'Pemasok atau penerima', type: 'Pemasok', first: ['Pemasok', 'Karyawan', 'Pemerintah'] }
@@ -2396,9 +2430,9 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   }
   E.render = function (root, f, opts) {
     opts = opts || {};
-    const k = f.kind;
+    const k = f.kind, kinds = opts.showKinds ? E.kinds() : [];
     let h = '';
-    if (opts.showKinds) h += '<div class="tabs" role="tablist" aria-label="Jenis transaksi">' + Object.keys(KINDS).map((x) => '<button type="button" role="tab" class="tab" data-kind="' + x + '" aria-selected="' + (x === k) + '">' + KINDS[x] + '</button>').join('') + '</div>';
+    if (kinds.length > 1) h += '<div class="tabs" role="tablist" aria-label="Jenis transaksi">' + kinds.map((x) => '<button type="button" role="tab" class="tab" data-kind="' + x + '" aria-selected="' + (x === k) + '">' + KINDS[x] + '</button>').join('') + '</div>';
     else h += '<p class="muted small">Jenis: ' + esc(KINDS[k]) + '</p>';
     h += f.id ? '<p class="tx-no">Nomor transaksi <strong class="mono">' + esc(f.id) + '</strong><span class="muted small">Tetap, juga bila tanggal atau proyeknya diubah.</span></p>'
       : '<p class="tx-no">Nomor transaksi <span class="muted small">dibuat otomatis saat disimpan: kode proyek, tanggal, urutan transaksi hari itu, bulan dan tahun, misalnya <span class="mono">' + esc(M.txId((ctx().master.projects.find((p) => p.status === 'Aktif' && p.code) || {}).code || 'TM', f.date || D.today(), 1)) + '</span>. Nomor tidak bisa diubah.</span></p>';
@@ -2508,18 +2542,16 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       ui.signTx(tx) + (tx.edited ? ui.historyButton('Transaksi', tx.id) : '') +
       (tx.locked ? '<p class="note-box">Transaksi ini ada di periode yang sudah dikunci, jadi tidak bisa diubah atau dihapus.</p>' : '') +
       (tx.type === 'saldo_awal' ? '<p class="note-box">Saldo awal diubah di Pengaturan > Saldo awal (tahun pertama) atau dihitung otomatis dari tutup buku.</p>' : '');
-    const editable = ui.canEdit() && !tx.locked && tx.type !== 'saldo_awal';
-    const actions = editable ? [
+    const editable = ui.canRecord(tx.type) && !tx.locked && tx.type !== 'saldo_awal';
+    const fits = editable && (ui.allows('tx+') || E.fromTx(tx).kind !== 'jurnal');
+    const actions = (editable ? [
       { label: 'Hapus', kind: 'danger', onClick: async () => {
         if (!(await ui.confirm('Hapus ' + tx.id + '?', 'Transaksi ini akan dihapus dari buku dan dicatat di log audit. Nomornya tidak akan dipakai lagi.', 'Hapus', true))) return false;
         await App.api('deleteTransaction', { id: tx.id });
         App.data.changed();
         ui.toast(tx.id + ' dihapus.');
         if (after) after();
-      } },
-      { label: 'Ubah', kind: 'secondary', onClick: (close) => { close(); E.openEdit(tx, after); } },
-      { label: 'Tutup', kind: 'primary' }
-    ] : [{ label: 'Tutup', kind: 'primary' }];
+      } }] : []).concat(fits ? [{ label: 'Ubah', kind: 'secondary', onClick: (close) => { close(); E.openEdit(tx, after); } }] : [], [{ label: 'Tutup', kind: 'primary' }]);
     const dlg = ui.modal({ title: 'Transaksi ' + tx.id, wide: true, body: body, actions: actions, onClose: onClose, onMount: (root) => root.addEventListener('click', (e) => {
       const op = e.target.closest('[data-preview]');
       if (op) ui.previewAttachment(tx.attachments[+op.dataset.preview], sample);
@@ -2555,8 +2587,9 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   const VN = App.V.entry = { menu: 'new', title: 'Transaksi baru' };
   VN.render = async function (main, rest) {
     await App.data.master();
-    let f = E.newForm(KINDS[rest[0]] ? rest[0] : 'keluar');
-    main.innerHTML = '<div class="page narrow">' + ui.pageHead('Transaksi baru', '', 'Catat penerimaan (uang masuk), pengeluaran (uang keluar), transfer antar rekening atau jurnal umum. Setiap simpan menulis baris ke tab Transaksi di spreadsheet tahun itu.') +
+    const kinds = E.kinds(), pick = [rest[0], 'keluar', kinds[0]].find((k) => kinds.indexOf(k) >= 0);
+    let f = E.newForm(pick);
+    main.innerHTML = '<div class="page narrow">' + ui.pageHead('Transaksi baru', '', (kinds.length < 4 ? 'Catat ' + kinds.map((k) => KINDS[k].toLowerCase()).join(' atau ') + '.' : 'Catat penerimaan (uang masuk), pengeluaran (uang keluar), transfer antar rekening atau jurnal umum.') + ' Setiap simpan menulis baris ke tab Transaksi di spreadsheet tahun itu.') +
       '<div class="panel"><div id="entry-form"></div><p class="form-msg" role="alert"></p><div class="form-foot"><button type="button" class="btn secondary" id="e-reset">Kosongkan</button>' +
       '<button type="button" class="btn secondary" id="e-again">Simpan dan buat baru</button><button type="button" class="btn primary" id="e-save">Simpan</button></div></div></div>';
     const holder = main.querySelector('#entry-form'), msg = main.querySelector('.form-msg');
@@ -2569,7 +2602,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
         const id = await E.save(f);
         ui.toast('Tersimpan sebagai ' + id + '.');
         if (again) { f = E.newForm(f.kind, { date: f.date, contact: '', ref: '', desc: '', attachments: [] }); E.render(holder, f, opts); holder.querySelector('[name=desc]').focus(); }
-        else location.hash = '#/transaksi';
+        else location.hash = ui.allows('tx') ? '#/transaksi' : f.kind === 'masuk' ? '#/pendapatan/daftar' : '#/beban/daftar';
       } catch (e) { msg.textContent = e.message; } finally { btn.disabled = false; }
     };
     main.querySelector('#e-save').onclick = (e) => save(false, e.currentTarget);
@@ -2586,7 +2619,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     if (!TS.from) { const t = D.parts(D.today()); const s = D.addMonths(t.y, t.m, -1); TS.from = D.monthStart(s.y, s.m); TS.to = D.today(); }
     if (TS.project && TS.project !== 'none' && !ctx().prj[TS.project]) TS.project = '';   // proyeknya sudah dihapus
     const types = ui.opt('', 'Semua jenis', !TS.type) + Object.keys(M.TX_TYPES).map((k) => ui.opt(k, M.TX_TYPES[k], TS.type === k)).join('');
-    main.innerHTML = '<div class="page">' + ui.pageHead('Transaksi', ui.canEdit() ? '<a class="btn primary" href="#/entri">Transaksi baru</a>' : '') +
+    main.innerHTML = '<div class="page">' + ui.pageHead('Transaksi', ui.allows(M.RECORD) ? '<a class="btn primary" href="#/entri">Transaksi baru</a>' : '') +
       '<div class="toolbar wrap">' + ui.field('Dari', ui.dateInput('from', TS.from)) + ui.field('Sampai', ui.dateInput('to', TS.to)) +
       ui.field('Jenis', '<select class="in" name="type">' + types + '</select>') +
       ui.field('Kategori (akun)', '<select class="in" name="account">' + ui.accountOptions(TS.account, null, 'Semua akun') + '</select>') +
@@ -2799,7 +2832,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   }
 
   function peopleHtml(k, rows) {
-    const c = CFG[k], s = state(k), contacts = App.state.ctx.master.contacts || [], edit = ui.canEdit();
+    const c = CFG[k], s = state(k), contacts = App.state.ctx.master.contacts || [], edit = ui.allows('tx+|' + k + '+');
     const by = {};
     contacts.filter((x) => c.types.indexOf(x.type) >= 0).forEach((x) => { by[x.id] = { c: x, name: x.name, total: 0, tx: new Set() }; });
     rows.forEach((r) => {
@@ -2829,7 +2862,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       s.proj = R.knownFilter(ctx, s.proj);
       const tab = TABS.find((x) => x[1] === rest[0] || (rest[0] === 'kontak' && x[0] === 'people'));
       if (tab) s.tab = tab[0];
-      main.innerHTML = '<div class="page">' + ui.pageHead(c.title, ui.canEdit() ? '<a class="btn primary" href="#/entri/' + c.entry + '">' + c.newLabel + '</a>' : '', esc(c.sub)) +
+      main.innerHTML = '<div class="page">' + ui.pageHead(c.title, ui.canRecord(k === 'income' ? 'pendapatan' : 'beban') ? '<a class="btn primary" href="#/entri/' + c.entry + '">' + c.newLabel + '</a>' : '', esc(c.sub)) +
         '<div class="tabs" role="tablist">' + TABS.map((x) => '<a role="tab" class="tab" href="#/' + c.route + '/' + x[1] + '" aria-selected="' + (s.tab === x[0]) + '">' + x[2] + '</a>').join('') + '</div>' +
         '<div class="toolbar wrap" id="money-filters">' + ui.field('Dari', ui.dateInput('from', s.from)) + ui.field('Sampai', ui.dateInput('to', s.to)) +
         ui.field('Kategori (akun)', '<select class="in" name="account">' + ui.accountOptions(s.account, (a) => c.secs.indexOf(M.GROUPS[a.grp].section) >= 0, 'Semua kategori') + '</select>') +
@@ -2924,7 +2957,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const list = await App.api('getStatements');
     if (!LS.year) { const t = D.today(); LS.year = t.slice(0, 4); LS.m = +t.slice(5, 7); LS.day = t; LS.from = D.monthStart(+LS.year, LS.m); LS.to = t; }
     const r = shownRange();
-    const shown = list.filter((s) => (!LS.bank || s.bankId === LS.bank) && s.start <= r.to && s.end >= r.from), edit = ui.canEdit();
+    const shown = list.filter((s) => (!LS.bank || s.bankId === LS.bank) && s.start <= r.to && s.end >= r.from), edit = ui.allows('bank+');
     let h = '<div class="page">' + ui.pageHead('Rekening koran', edit ? '<button type="button" class="btn primary" id="rk-new">Masukkan rekening koran</button>' : '',
       'Satu rekening koran mencakup satu minggu, bulan, tahun, atau periode kustom untuk satu rekening bank, dengan tanggal mulai dan akhirnya sendiri, lalu dicocokkan dengan buku.') +
       '<div class="toolbar wrap" id="rk-bar">' + ui.field('Rekening', '<select class="in" name="rk-bank">' + ui.bankOptions(LS.bank, 'Semua rekening') + '</select>') +
@@ -2969,7 +3002,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   ui.register('rekening-koran', V);
 
   function renderRules(box) {
-    const c = ctx(), rules = c.master.bankRules || [], edit = ui.canEdit();
+    const c = ctx(), rules = c.master.bankRules || [], edit = ui.allows('bank+');
     const dir = { in: 'Uang masuk', out: 'Uang keluar', any: 'Keduanya' };
     box.innerHTML = rules.length ? '<div class="table-wrap"><table class="t"><thead><tr><th scope="col">Keterangan memuat</th><th scope="col">Rekening</th><th scope="col">Arah</th><th scope="col">Akun</th><th scope="col">Proyek</th><th scope="col">Simpan otomatis</th>' + (edit ? '<th scope="col" class="actions"><span class="sr">Tindakan</span></th>' : '') + '</tr></thead><tbody>' +
       rules.map((r) => '<tr><td class="mono">' + esc(r.contains) + '</td><td>' + esc(r.bankId ? bankName(r.bankId) : 'Semua') + '</td><td>' + dir[r.direction] + '</td><td>' + esc(r.account + ' ' + c.accName(r.account)) + '</td><td>' +
@@ -3127,16 +3160,16 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   async function detail(main, id) {
     const d = await App.api('getStatement', { id: id });
     const s = d.statement, c = ctx();
-    const open = s.status !== 'reconciled', work = open && ui.canEdit();   // work: barisnya boleh dicocokkan
+    const open = s.status !== 'reconciled', work = open && ui.allows('bank+');   // work: barisnya boleh dicocokkan
+    const mayBook = (l) => ui.canRecord(l.in ? 'pendapatan' : 'beban'), mayOpen = ui.allows('tx|expenses|income');
     const diff = cents(s.closing - d.computedClosing);
     const fileLines = [['Rekening', d.bank.name + ' ' + (d.bank.number || '')], ['Periode', F.range(s.start, s.end)], ['Saldo awal', F.rp(s.opening)], ['Saldo akhir', F.rp(s.closing)]];
     const unmatched = d.lines.filter((l) => l.status === 'unmatched');
     const canMatchAll = unmatched.filter((l) => l.candidates && l.candidates.length === 1).length;
-    const canRules = unmatched.filter((l) => l.rule && l.rule.autoSave && !(l.candidates && l.candidates.length)).length;
-    const role = ui.role();
+    const canRules = unmatched.filter((l) => l.rule && l.rule.autoSave && mayBook(l) && !(l.candidates && l.candidates.length)).length;
     let acts = '<a class="btn secondary" href="#/rekening-koran">Kembali ke daftar</a>';
     if (work) acts += '<button type="button" class="btn secondary" id="st-edit">Ubah</button><button type="button" class="btn secondary" id="st-del">Hapus</button><button type="button" class="btn primary" id="st-rec"' + (unmatched.length || diff ? ' disabled' : '') + '>Rekonsiliasi</button>';
-    else if (!open && (role === 'admin' || role === 'accountant')) acts += '<button type="button" class="btn secondary" id="st-unrec">Batalkan rekonsiliasi</button>';
+    else if (!open && ui.allows('unrec+')) acts += '<button type="button" class="btn secondary" id="st-unrec">Batalkan rekonsiliasi</button>';
     let h = '<div class="page">' + ui.pageHead('Rekening koran ' + d.bank.name + ', ' + M.stmtLabel(s), acts) +
       '<div class="summary"><div><span>Periode (' + esc(M.PERIODS[s.period || 'month'].toLowerCase()) + ')</span><strong>' + esc(F.range(s.start, s.end)) + '</strong></div><div><span>Saldo awal</span><strong>' + F.num(s.opening) + '</strong></div>' +
       '<div><span>Uang masuk</span><strong>' + F.num(d.totalIn) + '</strong></div><div><span>Uang keluar</span><strong>' + F.num(d.totalOut) + '</strong></div>' +
@@ -3152,13 +3185,13 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
         if (l.status === 'unmatched') {
           if (work) {
             act += (l.candidates || []).map((cd) => '<button type="button" class="btn secondary sm" data-match="' + esc(l.id) + '" data-tx="' + esc(cd.id) + '">Cocokkan dengan ' + esc(cd.id) + '</button><span class="sub">' + F.date(cd.date) + ' · ' + esc(cd.desc) + '</span>').join('');
-            act += '<span class="btn-row"><button type="button" class="btn-text" data-create="' + esc(l.id) + '">Buat transaksi</button><button type="button" class="btn-text" data-exclude="' + esc(l.id) + '">Kecualikan</button></span>';
+            act += '<span class="btn-row">' + (mayBook(l) ? '<button type="button" class="btn-text" data-create="' + esc(l.id) + '">Buat transaksi</button>' : '') + '<button type="button" class="btn-text" data-exclude="' + esc(l.id) + '">Kecualikan</button></span>';
             if (l.rule) act += '<span class="sub">Aturan: ' + esc(c.accName(l.rule.account)) + (l.rule.autoSave ? ' (simpan otomatis)' : '') + '</span>';
           } else act = '—';
         } else if (l.status === 'excluded') {
           act = work ? '<button type="button" class="btn-text" data-include="' + esc(l.id) + '">Batalkan pengecualian</button>' : 'Dikecualikan';
         } else {
-          act = (l.tx ? '<button type="button" class="btn-text mono" data-open="' + esc(l.tx.id) + '">' + esc(l.tx.id) + '</button><span class="sub">' + esc(l.tx.desc) + '</span>' : '') +
+          act = (l.tx ? (mayOpen ? '<button type="button" class="btn-text mono" data-open="' + esc(l.tx.id) + '">' + esc(l.tx.id) + '</button>' : '<span class="mono">' + esc(l.tx.id) + '</span>') + '<span class="sub">' + esc(l.tx.desc) + '</span>' : '') +
             (work ? '<button type="button" class="btn-text" data-unmatch="' + esc(l.id) + '">Lepas</button>' : '');
         }
         return '<tr class="ls-' + l.status + '"><td>' + F.date(l.date) + '</td><td>' + esc(l.desc) + (l.ref ? '<span class="sub">' + esc(l.ref) + '</span>' : '') + '</td><td class="n">' + (l.in ? F.num(l.in) : '') +
@@ -3219,9 +3252,23 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const ctx = App.state.ctx;
     const lines = await App.data.lines();
     const t = D.today(), ys = t.slice(0, 4) + '-01-01';
-    const edit = ui.canEdit();
+    const edit = ui.allows('projects+');
+    const flow = (f) => R.flows(ctx, lines, ys, t, f);
+    const num = (v) => '<td class="n">' + v + '</td>', amount = (v) => num(v ? F.num(v) : '—');
+    const money = (o, fl) => amount(o.budget) + amount(o.investment) + amount(o.yearlyRent) + num(F.num(fl.inc)) + num(F.num(fl.exp)) + num(F.accounting(fl.np));
+    const row = (p, ind) => '<tr><th scope="row"' + (ind ? ' class="ind"' : '') + '>' + esc(p.name) + '</th><td class="mono">' + esc(p.code) + '</td><td>' + esc(M.KINDS[p.kind] || '—') + '</td><td>' + esc(p.status) + '</td><td>' + F.date(p.start) + '</td><td>' + (F.date(p.end) || '—') + '</td>' +
+      money(p, flow('prj:' + p.id)) + (edit ? '<td class="actions"><button type="button" class="btn-text" data-prj="' + esc(p.id) + '" aria-label="Ubah ' + esc(p.name) + '">Ubah</button><button type="button" class="btn-text" data-pdel="' + esc(p.id) + '" aria-label="Hapus ' + esc(p.name) + '">Hapus</button></td>' : '') + '</tr>';
+    const stockRows = (c, ps) => {
+      const last = edit ? '<td class="actions"></td>' : '';
+      const off = ctx.master.projects.filter((p) => p.category === c.id && p.status === OFF && R.isStock(p)).map((p) => flow('prj:' + p.id)).filter((fl) => Math.round(fl.inc) || Math.round(fl.exp));
+      if (!ps.length && !off.length) return '';
+      const sum = (list, k) => U.sum(list, (x) => x[k] || 0);
+      return '<tbody><tr class="grp" data-lt-fix><th scope="rowgroup" colspan="6">' + esc(M.KINDS.saham) + (ps.length ? '<span class="grp-sub">' + F.num(ps.length) + ' proyek</span>' : '') + '</th>' +
+        money({ budget: sum(ps, 'budget'), investment: sum(ps, 'investment'), yearlyRent: sum(ps, 'yearlyRent') }, flow('saham:' + c.id)) + last + '</tr>' + ps.map((p) => row(p, true)).join('') + '</tbody>' +
+        (off.length ? '<tbody><tr class="prj-gone" data-lt-fix><th scope="row" class="ind" colspan="6">Saham nonaktif (' + F.num(off.length) + ')</th>' + money({}, { inc: sum(off, 'inc'), exp: sum(off, 'exp'), np: sum(off, 'np') }) + last + '</tr></tbody>' : '');
+    };
     let h = '<div class="page">' + ui.pageHead('Kinerja Proyek', edit ? '<button type="button" class="btn secondary" id="cat-new">Tambah kategori</button><button type="button" class="btn primary" id="prj-new">Tambah proyek</button>' : '',
-      'Proyek dikelompokkan per kategori. Memilih satu kategori di dasbor atau laporan berarti memilih semua proyek di dalamnya. Angka pendapatan, beban dan laba: ' + esc(F.range(ys, t)) + '.') +
+      'Proyek dikelompokkan per kategori. Memilih satu kategori di dasbor atau laporan berarti memilih semua proyek di dalamnya. ' + (ctx.master.projects.some(R.isStock) ? 'Di Dasbor semua saham tampil sebagai satu baris; rinciannya per saham ada di sini. ' : '') + 'Angka pendapatan, beban dan laba: ' + esc(F.range(ys, t)) + '.') +
       '<div class="toolbar list-tools" id="prj-tools"></div>';
     ctx.master.categories.forEach((c) => {
       const all = ctx.master.projects.filter((p) => p.category === c.id), ps = all.filter((p) => p.status !== OFF);
@@ -3229,13 +3276,9 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       if (!ps.length) { h += '<p class="muted small">' + (all.length ? 'Semua proyek di kategori ini nonaktif.' : 'Belum ada proyek.') + '</p></section>'; return; }
       h += '<div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Proyek</th><th scope="col">Kode</th><th scope="col">Jenis</th><th scope="col">Status</th><th scope="col">Mulai</th><th scope="col">Selesai</th>' +
         '<th scope="col" class="n">Anggaran</th><th scope="col" class="n">Nilai investasi</th><th scope="col" class="n">Biaya sewa per tahun</th><th scope="col" class="n">Pendapatan</th><th scope="col" class="n">Beban</th><th scope="col" class="n">Laba bersih</th>' +
-        (edit ? '<th scope="col" class="actions"><span class="sr">Tindakan</span></th>' : '') + '</tr></thead><tbody>' +
-        ps.map((p) => {
-          const fl = R.flows(ctx, lines, ys, t, 'prj:' + p.id);
-          return '<tr><th scope="row">' + esc(p.name) + '</th><td class="mono">' + esc(p.code) + '</td><td>' + esc(M.KINDS[p.kind] || '—') + '</td><td>' + esc(p.status) + '</td><td>' + F.date(p.start) + '</td><td>' + (F.date(p.end) || '—') +
-            '</td><td class="n">' + (p.budget ? F.num(p.budget) : '—') + '</td><td class="n">' + (p.investment ? F.num(p.investment) : '—') + '</td><td class="n">' + (p.yearlyRent ? F.num(p.yearlyRent) : '—') +
-            '</td><td class="n">' + F.num(fl.inc) + '</td><td class="n">' + F.num(fl.exp) + '</td><td class="n">' + F.accounting(fl.np) + '</td>' + (edit ? '<td class="actions"><button type="button" class="btn-text" data-prj="' + esc(p.id) + '" aria-label="Ubah ' + esc(p.name) + '">Ubah</button><button type="button" class="btn-text" data-pdel="' + esc(p.id) + '" aria-label="Hapus ' + esc(p.name) + '">Hapus</button></td>' : '') + '</tr>';
-        }).join('') + '</tbody></table></div></section>';
+        (edit ? '<th scope="col" class="actions"><span class="sr">Tindakan</span></th>' : '') + '</tr></thead>';
+      const rest = ps.filter((p) => !R.isStock(p));
+      h += (rest.length ? '<tbody>' + rest.map((p) => row(p)).join('') + '</tbody>' : '') + stockRows(c, ps.filter(R.isStock)) + '</table></div></section>';
     });
     const off = ctx.master.projects.filter((p) => p.status === OFF);
     if (off.length) {
@@ -3280,7 +3323,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       body: '<div class="form-grid">' + ui.field('Nama proyek', '<input type="text" class="in" name="name" value="' + esc(p.name) + '" maxlength="80">') +
         ui.field('Kode proyek', '<input type="text" class="in mono" name="code" value="' + esc(p.code) + '" maxlength="3" autocapitalize="characters" autocomplete="off">', '2 atau 3 huruf, dipakai di depan nomor transaksi, misalnya ' + esc(M.txId(p.code || 'SN', D.today(), 1)) + '. Nomor yang sudah dibuat tidak berubah.') +
         ui.field('Kategori', '<select class="in" name="category">' + ctx.master.categories.map((c) => ui.opt(c.id, c.name, c.id === p.category)).join('') + '</select>') +
-        ui.field('Jenis pendapatan', '<select class="in" name="kind">' + kinds + '</select>', 'Dipakai di Analisis Kinerja (yield per jenis).') +
+        ui.field('Jenis pendapatan', '<select class="in" name="kind">' + kinds + '</select>', 'Dipakai di Analisis Kinerja (yield per jenis). Proyek berjenis Saham digabung menjadi satu baris di Dasbor.') +
         ui.field('Status', '<select class="in" name="status">' + M.PROJECT_STATUS.map((s) => ui.opt(s, s, s === p.status)).join('') + '</select>', 'Nonaktif: tidak ditawarkan untuk transaksi baru dan impor.') +
         ui.field('Mulai', ui.dateInput('start', p.start)) + ui.field('Selesai', ui.dateInput('end', p.end)) +
         ui.field('Anggaran', ui.moneyInput('budget', p.budget)) + ui.field('Nilai investasi', ui.moneyInput('investment', p.investment), 'Untuk yield di Analisis Kinerja.') +
@@ -3437,12 +3480,12 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const ctx = App.state.ctx;
     RS.proj = R.knownFilter(ctx, RS.proj);
     const lines = await App.data.lines();
-    const full = ui.hasDetail();
-    const list = M.REPORTS.filter((r) => !r.detail || full);
-    const key = list.find((r) => r.key === rest[0]) ? rest[0] : 'neraca';
+    const full = ui.allows('ledger'), packs = ui.allows('reports');
+    const list = M.REPORTS.filter((r) => ui.allows(r.detail ? 'ledger' : 'reports'));
+    const key = list.find((r) => r.key === rest[0]) ? rest[0] : list[0].key;
     const model = build(key, ctx, lines);
     const nav = ui.pickSection('Laporan', list.map((r) => ({ label: r.label, href: '#/laporan/' + r.key, on: r.key === key }))) + '<nav class="rep-nav" aria-label="Daftar laporan">' + list.map((r) => '<a href="#/laporan/' + r.key + '"' + (r.key === key ? ' aria-current="page"' : '') + '>' + esc(r.label) + '</a>').join('') + '</nav>';
-    main.innerHTML = '<div class="page">' + ui.pageHead('Laporan', '<button type="button" class="btn secondary" id="r-pack">Paket laporan</button>') +
+    main.innerHTML = '<div class="page">' + ui.pageHead('Laporan', packs ? '<button type="button" class="btn secondary" id="r-pack">Paket laporan</button>' : '') +
       '<div class="rep-layout">' + nav + '<div class="rep-main"><div class="toolbar wrap" id="r-params">' + params(key) + '</div>' +
       '<div class="rep-actions">' + ui.exportButton('r-export', 'secondary sm') + '</div>' +
       '<div class="rep-doc"><p class="rep-co">' + esc(model.company || '') + '</p><h2 class="rep-title">' + esc(model.title) + '</h2><p class="rep-sub">' + esc(model.subtitle || '') + '</p>' +
@@ -3473,7 +3516,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
     const doc = main.querySelector('.rep-doc');
     doc.onclick = (e) => { const tr = e.target.closest('tr.link'); if (tr) go(tr); };
     doc.onkeydown = (e) => { if (e.key === 'Enter') { const tr = e.target.closest('tr.link'); if (tr) go(tr); } };
-    main.querySelector('#r-pack').onclick = () => pack(ctx, lines);
+    if (packs) main.querySelector('#r-pack').onclick = () => pack(ctx, lines);
   };
   ui.register('laporan', V);
 
@@ -3627,17 +3670,17 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   V.findAccount = findAccount;
   V.groupFor = (context, part) => GROUP_BY_LABEL[U.norm(context)] || (part === 'bs' ? 'aset_lancar' : 'admin_umum');
   V.modes = function (name, sel, what) {
-    const admin = ui.role() === 'admin';
+    const admin = ui.isAdmin();
     const opt = (v, text) => '<label class="check"><input type="radio" name="' + name + '" value="' + v + '"' + (sel === v ? ' checked' : '') + (v === 'replace' && !admin ? ' disabled' : '') + '> ' + text + '</label>';
     return '<fieldset class="choice"><legend>Cara impor</legend>' + opt('replace', 'Ganti semua ' + what + (App.LIVE ? ' yang ada' : ' simulasi') + ', lalu mulai dari file ini' + (admin ? '' : ' (hanya Administrator)')) +
       opt('add', 'Tambahkan ke data yang ada (angka bisa terhitung dua kali)') + '</fieldset>';
   };
-  V.mode = () => (ui.role() !== 'admin' || IS.filled ? 'add' : 'replace');
+  V.mode = () => (!ui.isAdmin() || IS.filled ? 'add' : 'replace');
   V.confirmReplace = (what) => ui.confirm(App.LIVE ? 'Ganti semua data?' : 'Ganti data simulasi?', App.LIVE ? 'Semua ' + what + ' diganti dengan isi file ini. Salinan data lama disimpan dulu di folder Cadangan di Google Drive. Daftar akun, proyek dan pengguna tetap.'
     : 'Semua ' + what + ' simulasi di browser ini akan diganti dengan isi file ini. Daftar akun, proyek dan pengguna tetap.', 'Ganti dan impor', true);
   V.render = async function (main) {
     await App.data.master(true);
-    IS.filled = App.LIVE ? (await App.data.lines()).some((l) => l.type !== 'saldo_awal') : false;
+    IS.filled = App.LIVE && ui.isAdmin() ? (await App.data.lines()).some((l) => l.type !== 'saldo_awal') : false;
     const f = FORMATS[IS.fmt];
     main.innerHTML = '<div class="page">' + ui.pageHead('Impor', '', App.LIVE ? 'File dibaca di browser ini dulu. Data baru masuk ke Google Sheet setelah Anda memeriksanya dan menekan Impor.' : 'File dibaca di browser ini saja dan tidak dikirim ke mana pun.') +
       '<section class="panel"><div class="panel-head"><h2>Impor dari file</h2></div>' +
@@ -4082,28 +4125,33 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
 
   const VU = App.V.users = { menu: 'users', title: 'Pengguna & hak akses' };
   VU.render = async function (main) {
-    await App.data.master();
+    const roles = (await App.data.master()).roles;
     const users = await App.api('getUsers');
-    const roleCols = M.ROLE_ORDER;
+    const nameOf = (id) => (roles.find((r) => r.id === id) || {}).name || 'Belum dipilih';
+    const row = (label, level) => '<tr><th scope="row">' + esc(label) + '</th>' + roles.map((r) => { const n = r.id === 'admin' ? 2 : level(r); return '<td>' + (n ? M.LEVELS[n] : '—') + '</td>'; }).join('') + '</tr>';
     main.innerHTML = '<div class="page">' + ui.pageHead('Pengguna & hak akses', '<button type="button" class="btn primary" id="u-new">Tambah pengguna</button>',
       'Setiap orang masuk dengan akun Google-nya. Akun Google hanya untuk masuk; spreadsheet tidak dibagikan ke siapa pun, dan semua data dibuka lewat aplikasi ini.') +
       '<div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Email Google</th><th scope="col">Nama</th><th scope="col">Peran</th><th scope="col">Aktif</th><th scope="col"><span class="sr">Ubah</span></th></tr></thead><tbody>' +
-      users.map((u) => '<tr><td class="mono">' + esc(u.email) + '</td><td>' + esc(u.name) + '</td><td>' + esc(M.ROLES[u.role].label) + '</td><td>' + (u.active ? 'Ya' : 'Tidak') + '</td><td><button type="button" class="btn-text" data-u="' + esc(u.email) + '">Ubah</button></td></tr>').join('') +
-      '</tbody></table></div><section class="panel"><div class="panel-head"><h2>Hak akses per peran</h2></div>' + (App.LIVE ? '' : '<p class="muted small">Peran sesuai jawaban Anda tanggal 10 Desember 2026. Manajer proyek dapat ditambahkan nanti.</p>') +
-      '<div class="table-wrap"><table class="t matrix"><thead><tr><th scope="col">Bagian</th>' + roleCols.map((r) => '<th scope="col">' + esc(M.ROLES[r].label) + '</th>').join('') + '</tr></thead><tbody>' +
-      M.RIGHTS.map((x) => '<tr><th scope="row">' + esc(x[0]) + '</th>' + roleCols.map((r) => '<td>' + (x[1][r] || '—') + '</td>').join('') + '</tr>').join('') +
-      '</tbody></table></div><dl class="roles">' + roleCols.map((r) => '<div><dt>' + esc(M.ROLES[r].label) + '</dt><dd>' + esc(M.ROLES[r].desc) + '</dd></div>').join('') + '</dl></section></div>';
+      users.map((u) => '<tr><td class="mono">' + esc(u.email) + '</td><td>' + esc(u.name) + '</td><td>' + esc(nameOf(u.role)) + '</td><td>' + (u.active ? 'Ya' : 'Tidak') + '</td><td><button type="button" class="btn-text" data-u="' + esc(u.email) + '">Ubah</button></td></tr>').join('') +
+      '</tbody></table></div><section class="panel"><div class="panel-head"><h2>Hak akses per peran</h2><button type="button" class="btn secondary sm" id="r-new">Tambah peran</button></div>' +
+      '<p class="muted small">Lihat: hanya melihat. Ya: juga boleh mencatat, mengubah dan menghapus di bagian itu. Perubahan langsung berlaku untuk semua orang dengan peran itu.</p>' +
+      '<div class="table-wrap"><table class="t matrix"><thead><tr><th scope="col">Bagian</th>' + roles.map((r) => '<th scope="col">' + esc(r.name) + (r.id === 'admin' ? '' : '<button type="button" class="btn-text" data-role="' + esc(r.id) + '" aria-label="Ubah peran ' + esc(r.name) + '">Ubah</button>') + '</th>').join('') + '</tr></thead><tbody>' +
+      M.RIGHTS.map((x) => row(x.label, (r) => r.rights[x.key] || 0)).join('') + row(M.ADMIN_RIGHT, () => 0) +
+      '</tbody></table></div><dl class="roles">' + roles.map((r) => '<div><dt>' + esc(r.name) + '</dt><dd>' + esc(r.desc) + '</dd></div>').join('') + '</dl></section></div>';
     main.querySelector('#u-new').onclick = () => editUser(null);
     main.querySelector('table.list').onclick = (e) => { const b = e.target.closest('[data-u]'); if (b) editUser(users.find((u) => u.email === b.dataset.u)); };
+    main.querySelector('#r-new').onclick = () => editRole(null, users);
+    main.querySelector('table.matrix').onclick = (e) => { const b = e.target.closest('[data-role]'); if (b) editRole(roles.find((r) => r.id === b.dataset.role), users); };
     ui.listTools(main.querySelector('table.list'), { key: 'pengguna', placeholder: 'Email, nama, peran' });
   };
   function editUser(u) {
-    const isNew = !u;
+    const isNew = !u, roles = App.state.master.roles;
     u = u || { email: '', name: '', role: 'finance', active: true, projects: [] };
+    const known = roles.some((r) => r.id === u.role);
     ui.modal({ title: isNew ? 'Tambah pengguna' : 'Ubah pengguna',
       body: '<div class="form-grid">' + ui.field('Email Google', '<input type="email" class="in" name="email" value="' + esc(u.email) + '" placeholder="nama@gmail.com">') +
         ui.field('Nama', '<input type="text" class="in" name="name" value="' + esc(u.name) + '">') +
-        ui.field('Peran', '<select class="in" name="role">' + M.ROLE_ORDER.map((r) => ui.opt(r, M.ROLES[r].label, r === u.role)).join('') + '</select>') + '</div>' +
+        ui.field('Peran', '<select class="in" name="role">' + (known ? '' : ui.opt('', 'Pilih peran', true)) + roles.map((r) => ui.opt(r.id, r.name, r.id === u.role)).join('') + '</select>') + '</div>' +
         '<label class="check"><input type="checkbox" name="active"' + (u.active ? ' checked' : '') + '> Aktif (boleh masuk)</label>',
       actions: [{ label: 'Batal' }, { label: 'Simpan', kind: 'primary', onClick: async (close, root) => {
         const v = (n) => root.querySelector('[name=' + n + ']');
@@ -4120,11 +4168,48 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   }
   ui.register('pengguna', VU);
 
+  function editRole(r, users) {
+    const isNew = !r, roles = App.state.master.roles;
+    r = r || { id: '', name: '', desc: '', rights: {} };
+    const who = isNew ? [] : users.filter((u) => u.role === r.id).map((u) => u.name);
+    const choice = (x, n) => '<td>' + (x.levels.indexOf(n) < 0 ? '' : '<label><input type="radio" name="r-' + x.key + '" value="' + n + '"' + ((r.rights[x.key] || 0) === n ? ' checked' : '') + '><span class="sr">' + esc(x.label + ', ' + M.LEVELS[n]) + '</span></label>') + '</td>';
+    const done = async (text) => { await App.data.master(true); ui.toast(text); ui.reload(); };
+    ui.modal({ title: isNew ? 'Tambah peran' : 'Ubah peran ' + r.name,
+      body: '<div class="form-grid">' + ui.field('Nama peran', '<input type="text" class="in" name="name" maxlength="40" autocomplete="off" value="' + esc(r.name) + '" placeholder="Contoh: Bagian pembelian">') +
+        (isNew ? ui.field('Salin hak akses dari', '<select class="in" name="copy">' + ui.opt('', 'Tidak ada', true) + roles.filter((x) => x.id !== 'admin').map((x) => ui.opt(x.id, x.name)).join('') + '</select>') : '') + '</div>' +
+        ui.field('Keterangan (pilihan)', '<input type="text" class="in" name="desc" maxlength="200" autocomplete="off" value="' + esc(r.desc) + '">', '', 'wide') +
+        '<div class="table-wrap"><table class="t rights"><thead><tr><th scope="col">Bagian</th>' + M.LEVELS.map((t) => '<th scope="col">' + t + '</th>').join('') + '</tr></thead><tbody>' +
+        M.RIGHTS.map((x) => '<tr><th scope="row">' + esc(x.label) + '</th>' + M.LEVELS.map((t, n) => choice(x, n)).join('') + '</tr>').join('') + '</tbody></table></div>' +
+        '<p class="muted small">Ya: juga boleh mencatat, mengubah dan menghapus. Di Transaksi untuk semua jenis transaksi, di Beban hanya pengeluaran, di Pendapatan hanya penerimaan.</p>' +
+        '<p class="muted small">Pengguna dan hak akses, Isi spreadsheet, dan mengganti semua data lewat Impor selalu hanya untuk Administrator.</p>' +
+        (isNew ? '' : '<p class="muted small">' + (who.length ? 'Dipakai oleh: ' + esc(who.join(', ')) + '.' : 'Belum dipakai siapa pun.') + '</p>'),
+      actions: (isNew ? [] : [{ label: 'Hapus peran', kind: 'danger', onClick: async () => {
+        if (who.length) throw new Error('Peran ini masih dipakai: ' + who.join(', ') + '. Ganti dulu perannya di daftar pengguna.');
+        if (!(await ui.confirm('Hapus peran ' + r.name + '?', 'Peran ini belum dipakai siapa pun.', 'Hapus', true))) return false;
+        await App.api('deleteRole', { id: r.id });
+        await done('Peran ' + r.name + ' dihapus.');
+      } }]).concat([{ label: 'Batal' }, { label: 'Simpan', kind: 'primary', onClick: async (close, root) => {
+        const v = (n) => root.querySelector('[name=' + n + ']').value;
+        const rights = M.RIGHTS.reduce((o, x) => { o[x.key] = +(root.querySelector('[name="r-' + x.key + '"]:checked') || { value: 0 }).value; return o; }, {});
+        await App.api('saveRole', { role: { id: r.id, name: v('name'), desc: v('desc'), rights: rights } });
+        await done('Peran tersimpan.');
+      } }]),
+      onMount: (root) => {
+        const pick = (key, n) => { const i = root.querySelector('[name="r-' + key + '"][value="' + n + '"]'); if (i) i.checked = true; };
+        const at = (key) => +(root.querySelector('[name="r-' + key + '"]:checked') || { value: 0 }).value;
+        root.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.name === 'copy') { const from = (roles.find((x) => x.id === t.value) || { rights: {} }).rights; M.RIGHTS.forEach((x) => pick(x.key, from[x.key] || 0)); }
+          if (t.name === 'r-unrec' && at('unrec') && !at('bank')) pick('bank', 1);
+          if (t.name === 'r-bank' && !at('bank')) pick('unrec', 0);
+        });
+      } });
+  }
+
   const VS = App.V.settings = { menu: 'settings', title: 'Pengaturan' };
   VS.render = async function (main, rest) {
     await App.data.master();
-    const role = ui.role();
-    const secs = M.SETTINGS_SECTIONS.filter((s) => s.roles.indexOf(role) >= 0);
+    const secs = M.SETTINGS_SECTIONS.filter((s) => ui.allows(s.need));
     const key = secs.find((s) => s.key === rest[0]) ? rest[0] : secs[0].key;
     main.innerHTML = '<div class="page">' + ui.pageHead('Pengaturan') + ui.pickSection('Bagian pengaturan', secs.map((s) => ({ label: s.label, href: '#/pengaturan/' + s.key, on: s.key === key }))) + '<div class="tabs long" role="tablist">' +
       secs.map((s) => '<a role="tab" class="tab" href="#/pengaturan/' + s.key + '" aria-selected="' + (s.key === key) + '">' + esc(s.label) + '</a>').join('') + '</div><div id="set-body"></div></div>';
@@ -4134,48 +4219,49 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
   ui.register('pengaturan', VS);
 
   const after = async () => { await App.data.master(true); ui.reload(); };
-  const addButton = (id, label) => (ui.canEdit() ? '<button type="button" class="btn primary sm" id="' + id + '">' + label + '</button>' : '');
-  const editHead = () => (ui.canEdit() ? '<th scope="col"><span class="sr">Ubah</span></th>' : '');
-  const editCell = (attr, id, cls) => (ui.canEdit() ? '<td' + (cls ? ' class="' + cls + '"' : '') + '><button type="button" class="btn-text" data-' + attr + '="' + esc(id) + '">Ubah</button></td>' : '');
+  const edits = () => ui.allows('lists+');
+  const addButton = (id, label) => (edits() ? '<button type="button" class="btn primary sm" id="' + id + '">' + label + '</button>' : '');
+  const editHead = () => (edits() ? '<th scope="col"><span class="sr">Ubah</span></th>' : '');
+  const editCell = (attr, id, cls) => (edits() ? '<td' + (cls ? ' class="' + cls + '"' : '') + '><button type="button" class="btn-text" data-' + attr + '="' + esc(id) + '">Ubah</button></td>' : '');
   const onClick = (el, sel, fn) => { const b = el.querySelector(sel); if (b) b.onclick = fn; };
   const SECTIONS = {
     async perusahaan(el) {
-      const s = ctx().master.settings;
-      el.innerHTML = '<section class="panel"><div class="form-grid">' + ui.field('Nama perusahaan', '<input type="text" class="in" name="company" value="' + esc(s.company) + '">') +
-        ui.field('Nama singkat', '<input type="text" class="in" name="name" value="' + esc(s.name) + '">') +
-        ui.field('Kode untuk transaksi tanpa proyek', '<input type="text" class="in mono" name="code" maxlength="3" autocomplete="off" value="' + esc(s.code) + '">', '2 atau 3 huruf, dipakai di depan nomor transaksi perusahaan, misalnya ' + esc(App.M.txId(s.code || 'TM', App.d.today(), 1)) + '.') + ui.field('NPWP', '<input type="text" class="in" name="npwp" value="' + esc(s.npwp) + '">') +
-        ui.field('NITKU', '<input type="text" class="in" name="nitku" value="' + esc(s.nitku) + '">') + ui.field('Alamat', '<input type="text" class="in" name="address" value="' + esc(s.address) + '">') +
-        ui.field('Folder lampiran di Google Drive', '<input type="text" class="in" name="driveFolder" value="' + esc(s.driveFolder) + '" placeholder="https://drive.google.com/drive/folders/…">',
-          'Pilihan. Kalau diisi, hanya file di folder ini dan subfoldernya yang bisa ditautkan sebagai lampiran. Kosongkan untuk mengizinkan semua file yang bisa dibuka akun Google Administrator.') + '</div>' +
-        '<label class="check"><input type="checkbox" name="pkp"' + (s.pkp ? ' checked' : '') + '> Pengusaha Kena Pajak (PKP, memungut PPN)</label>' +
+      const s = ctx().master.settings, edit = ui.allows('company+'), ro = edit ? '' : ' readonly';
+      el.innerHTML = '<section class="panel"><div class="form-grid">' + ui.field('Nama perusahaan', '<input type="text" class="in" name="company" value="' + esc(s.company) + '"' + ro + '>') +
+        ui.field('Nama singkat', '<input type="text" class="in" name="name" value="' + esc(s.name) + '"' + ro + '>') +
+        ui.field('Kode untuk transaksi tanpa proyek', '<input type="text" class="in mono" name="code" maxlength="3" autocomplete="off" value="' + esc(s.code) + '"' + ro + '>', '2 atau 3 huruf, dipakai di depan nomor transaksi perusahaan, misalnya ' + esc(App.M.txId(s.code || 'TM', App.d.today(), 1)) + '.') + ui.field('NPWP', '<input type="text" class="in" name="npwp" value="' + esc(s.npwp) + '"' + ro + '>') +
+        ui.field('NITKU', '<input type="text" class="in" name="nitku" value="' + esc(s.nitku) + '"' + ro + '>') + ui.field('Alamat', '<input type="text" class="in" name="address" value="' + esc(s.address) + '"' + ro + '>') +
+        (ui.isAdmin() ? ui.field('Folder lampiran di Google Drive', '<input type="text" class="in" name="driveFolder" value="' + esc(s.driveFolder) + '" placeholder="https://drive.google.com/drive/folders/…">',
+          'Pilihan. Kalau diisi, hanya file di folder ini dan subfoldernya yang bisa ditautkan sebagai lampiran. Kosongkan untuk mengizinkan semua file yang bisa dibuka akun Google Administrator.') : '') + '</div>' +
+        '<label class="check"><input type="checkbox" name="pkp"' + (s.pkp ? ' checked' : '') + (edit ? '' : ' disabled') + '> Pengusaha Kena Pajak (PKP, memungut PPN)</label>' +
         '<p class="muted small">Tahun buku: Januari sampai Desember. Mata uang: Rupiah. Satu spreadsheet per tahun.' +
         (ctx().master.driveUrl ? ' <a href="' + esc(ctx().master.driveUrl) + '" target="_blank" rel="noopener">Buka folder aplikasi di Google Drive</a>' : '') + '</p>' +
-        '<p class="form-msg" role="alert"></p><div class="form-foot"><button type="button" class="btn primary" id="s-save">Simpan</button></div></section>';
-      el.querySelector('#s-save').onclick = async () => {
+        (edit ? '<p class="form-msg" role="alert"></p><div class="form-foot"><button type="button" class="btn primary" id="s-save">Simpan</button></div>' : '') + '</section>';
+      onClick(el, '#s-save', async () => {
         const v = (n) => el.querySelector('[name=' + n + ']');
         try {
-          await App.api('saveSettings', { settings: { company: v('company').value, name: v('name').value, code: v('code').value, npwp: v('npwp').value, nitku: v('nitku').value, address: v('address').value, driveFolder: v('driveFolder').value, pkp: v('pkp').checked } });
+          await App.api('saveSettings', { settings: { company: v('company').value, name: v('name').value, code: v('code').value, npwp: v('npwp').value, nitku: v('nitku').value, address: v('address').value, driveFolder: (v('driveFolder') || { value: '' }).value, pkp: v('pkp').checked } });
           ui.toast('Data perusahaan tersimpan.');
           App.data.changedAll();
           document.querySelector('.shell') && document.querySelector('.shell').remove();
           ui.reload();
         } catch (e) { el.querySelector('.form-msg').textContent = e.message; }
-      };
+      });
     },
     async kunci(el) {
-      const s = ctx().master.settings;
+      const s = ctx().master.settings, edit = ui.allows('company+');
       el.innerHTML = '<section class="panel"><p>Transaksi sampai tanggal kunci tidak bisa ditambah, diubah atau dihapus. Biasanya dikunci setelah tutup bulan dan rekening koran direkonsiliasi.</p>' +
-        '<p>Sekarang: <strong>' + (s.lockDate ? 'dikunci sampai ' + F.dayLong(s.lockDate) : 'tidak dikunci') + '</strong></p><div class="form-grid">' +
+        '<p>Sekarang: <strong>' + (s.lockDate ? 'dikunci sampai ' + F.dayLong(s.lockDate) : 'tidak dikunci') + '</strong></p>' + (edit ? '<div class="form-grid">' +
         ui.field('Kunci sampai tanggal', ui.dateInput('lock', s.lockDate), 'Kosongkan untuk membuka semua periode.') + '</div><p class="form-msg" role="alert"></p>' +
-        '<div class="form-foot"><button type="button" class="btn primary" id="l-save">Simpan</button></div></section>';
-      el.querySelector('#l-save').onclick = async () => {
+        '<div class="form-foot"><button type="button" class="btn primary" id="l-save">Simpan</button></div>' : '') + '</section>';
+      onClick(el, '#l-save', async () => {
         const inp = el.querySelector('[name=lock]');
         const d = inp.value.trim() ? ui.date(inp) : '';
         if (inp.value.trim() && !d) { el.querySelector('.form-msg').textContent = 'Tanggal tidak valid (hari/bulan/tahun).'; return; }
         await App.api('setLock', { date: d });
         ui.toast(d ? 'Periode dikunci sampai ' + F.date(d) + '.' : 'Semua periode dibuka.');
         after();
-      };
+      });
     },
     async akun(el) {
       const c = ctx();
@@ -4213,7 +4299,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       const c = ctx();
       el.innerHTML = '<section class="panel"><div class="panel-head"><h2>Rekening bank</h2>' + addButton('b-new', 'Tambah rekening') + '</div><div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Nama</th><th scope="col">Bank</th><th scope="col">Nomor rekening</th><th scope="col">Akun buku besar</th>' + editHead() + '</tr></thead><tbody>' +
         c.master.bankAccounts.map((b) => '<tr><td>' + esc(b.name) + '</td><td>' + esc(b.bank) + '</td><td class="mono">' + esc(b.number) + '</td><td>' + esc(b.account) + '</td>' + editCell('b', b.id) + '</tr>').join('') +
-        '</tbody></table></div>' + (ui.canEdit() ? '<p class="muted small">Rekening baru otomatis mendapat akun di kelompok Kas dan Bank.</p>' : '') + '</section>';
+        '</tbody></table></div>' + (edits() ? '<p class="muted small">Rekening baru otomatis mendapat akun di kelompok Kas dan Bank.</p>' : '') + '</section>';
       const edit = (b) => {
         b = b || { id: '', name: '', bank: '', number: '' };
         ui.modal({ title: b.id ? 'Ubah rekening' : 'Tambah rekening', body: '<div class="form-grid">' + ui.field('Nama', '<input type="text" class="in" name="name" value="' + esc(b.name) + '">') +
@@ -4235,7 +4321,7 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
         '<div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Nama</th><th scope="col">Kelompok</th><th scope="col">Tanggal perolehan</th><th scope="col" class="n">Harga perolehan</th><th scope="col" class="n">Masa manfaat</th><th scope="col" class="n">Penyusutan per bulan</th><th scope="col">Dilepas</th>' + editHead() + '</tr></thead><tbody>' +
         (c.master.fixedAssets || []).map((a) => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.group) + '</td><td>' + F.date(a.date) + '</td><td class="n">' + F.num(a.cost) + '</td><td class="n">' + a.lifeMonths + ' bulan</td><td class="n">' +
           F.num(Math.round(a.cost / a.lifeMonths)) + '</td><td>' + (F.date(a.disposalDate) || '—') + '</td>' + editCell('f', a.id) + '</tr>').join('') + '</tbody></table></div>' +
-        (ui.canEdit() ? '<h3>Catat penyusutan</h3><p class="muted small">Penyusutan garis lurus dicatat sebagai jurnal di akhir setiap bulan (Biaya Penyusutan dan Akum. Peny. Peralatan). Bulan yang sudah tercatat atau dikunci dilewati.</p>' +
+        (edits() ? '<h3>Catat penyusutan</h3><p class="muted small">Penyusutan garis lurus dicatat sebagai jurnal di akhir setiap bulan (Biaya Penyusutan dan Akum. Peny. Peralatan). Bulan yang sudah tercatat atau dikunci dilewati.</p>' +
         '<div class="toolbar">' + ui.field('Sampai bulan', '<select class="in" name="m">' + ui.monthOptions(lastEnded.m) + '</select>') + ui.field('Tahun', '<select class="in" name="y">' + ui.yearOptions(lastEnded.y) + '</select>') +
         '<button type="button" class="btn secondary" id="f-post">Catat penyusutan</button></div>' : '') + '</section>';
       const edit = (a) => {
@@ -4268,9 +4354,9 @@ window.App = { LIVE: true, ASSETS: { 'logo-menu.png': 'data:image/png;base64,iVB
       const o = await App.api('getOpening');
       const val = {};
       o.lines.forEach((l) => { val[l.a] = (val[l.a] || 0) + l.d - l.c; });
-      const bs = c.master.accounts.filter((a) => M.SECTIONS[M.GROUPS[a.grp].section].bs && a.grp !== 'laba_ditahan' && a.grp !== 'penampung'), fixed = o.locked || !ui.canEdit();
+      const bs = c.master.accounts.filter((a) => M.SECTIONS[M.GROUPS[a.grp].section].bs && a.grp !== 'laba_ditahan' && a.grp !== 'penampung'), fixed = o.locked || !edits();
       el.innerHTML = '<section class="panel"><p>Saldo awal tahun buku pertama (' + o.year + ') per ' + F.dayLong(o.date) + '. Tahun berikutnya dihitung otomatis dari tutup buku. Selisih debit dan kredit masuk ke Laba/(Rugi) Ditahan.</p>' +
-        (o.locked && ui.canEdit() ? '<p class="note-box">Tanggal ini ada di periode yang dikunci, jadi saldo awal hanya bisa dilihat. Ubah kunci periode untuk mengubahnya.</p>' : '') +
+        (o.locked && edits() ? '<p class="note-box">Tanggal ini ada di periode yang dikunci, jadi saldo awal hanya bisa dilihat. Ubah kunci periode untuk mengubahnya.</p>' : '') +
         '<div class="table-wrap"><table class="t list"><thead><tr><th scope="col">Akun</th><th scope="col" class="n">Debit</th><th scope="col" class="n">Kredit</th></tr></thead><tbody>' +
         bs.map((a) => { const v = Math.round((val[a.code] || 0) * 100) / 100; return '<tr><td>' + esc(a.code + ' ' + a.name) + '</td><td>' + ui.moneyInput('', v > 0 ? v : 0, ' data-a="' + esc(a.code) + '" data-s="d"' + (fixed ? ' readonly' : '')) +
           '</td><td>' + ui.moneyInput('', v < 0 ? -v : 0, ' data-a="' + esc(a.code) + '" data-s="c"' + (fixed ? ' readonly' : '')) + '</td></tr>'; }).join('') +

@@ -178,6 +178,9 @@ textarea.in { padding: 8px 10px; min-height: 90px; resize: vertical; }
 .t tbody tr.grp th, .t tbody tr.grp td { background: #F4F2EC; font-weight: 600; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); vertical-align: middle; }
 .t tbody tr.grp .btn-text { min-height: 30px; margin-left: 10px; font-size: 12px; }
 .grp-sub { margin-left: 8px; font-weight: 400; font-size: 12px; color: var(--muted); }
+/* Kinerja Proyek: rincian per saham di bawah baris jumlahnya */
+.t tbody th.ind { padding-left: 26px; }
+.t tbody tr.prj-gone th, .t tbody tr.prj-gone td { border-top: 1px solid var(--line2); color: var(--muted); }
 .nowrap { white-space: nowrap; }
 /* Pemasok atau pelanggan di formulir dan rincian transaksi */
 .tx-no { margin: 0 0 12px; font-size: 13px; color: var(--ink); }
@@ -195,7 +198,18 @@ textarea.in { padding: 8px 10px; min-height: 90px; resize: vertical; }
 [aria-sort="descending"] > .th-sort .th-ind::after { content: '↓'; opacity: 1; }
 .t tr.lt-none td { color: var(--muted); }
 .pop-note { margin: 4px 12px 8px; max-width: 250px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.matrix td { text-align: center; }
+/* Hak akses per peran: kolom Bagian tetap terlihat saat tabelnya digeser karena perannya banyak. */
+.matrix td, .matrix thead th + th { text-align: center; }
+.matrix th:first-child { position: sticky; left: 0; z-index: 1; background: #fff; }
+.matrix tbody th { min-width: 190px; }
+.matrix thead th { vertical-align: bottom; }
+.matrix thead .btn-text { display: block; min-height: 32px; margin: 0 auto; font-size: 12px; }
+.rights thead th + th { width: 64px; text-align: center; }
+.rights tbody th { vertical-align: middle; }
+.rights td { padding: 0; text-align: center; }
+.rights td label { display: flex; align-items: center; justify-content: center; min-height: 40px; cursor: pointer; }
+.rights td input { width: 18px; height: 18px; margin: 0; cursor: inherit; }
+@media (max-width: 600px) { .rights thead th + th { width: 48px; padding-left: 2px; padding-right: 2px; } }
 .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 16px 0 0; }
 .roles dt { font-weight: 600; }
 .roles dd { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
